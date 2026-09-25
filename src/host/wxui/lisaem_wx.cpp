@@ -2545,6 +2545,10 @@ LisaWin::LisaWin(wxWindow *parent)
     repaintall = REPAINT_INVALID_WINDOW;
 
     rawidx = 0;
+    // No keystroke is pending.  Left unset, this held whatever the
+    // allocator gave it, and the ASCII keyboard -- which sends a key only
+    // when lastkeystroke is -1 -- dropped the first key after every launch.
+    lastkeystroke = -1;
 
     ALERT_LOG(0, "========================================================================");
     SetExtraStyle(wxWS_EX_PROCESS_IDLE);

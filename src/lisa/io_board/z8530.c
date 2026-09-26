@@ -2254,8 +2254,11 @@ void write_serial_port_loopbackplug(unsigned int port, char data)
   fliflo_buff_add(&SCC_READ[(!port) & 1], data & scc_bits_per_char_mask[(!port) & 1]);
 }
 
+XTIMER scc_iw_last[2] = {-1, -1}; // when each port's ImageWriter last got a byte
+
 void write_serial_port_imagewriter(unsigned int port, char data)
 {
+  scc_iw_last[port & 1] = cpu68k_clocks;
   if (port)
   {
     DEBUG_LOG(0, "wrote %02x to port %d", data, port);

@@ -10126,10 +10126,13 @@ extern "C" void connect_device_to_serial(int port, FILE **scc_port_F, uint8 *ser
     {
       *scc_port_F = NULL;
       *serial = SCC_IMAGEWRITER_PS;
+      // port 1 is serial A, port 0 serial B, as write_serial_port_imagewriter()
+      // takes them; these were crossed, and an ImageWriter on port B alone
+      // got nothing, since its bytes went to scc_b_IW, which stayed -1.
       if (port)
-        scc_b_IW = 1;
+        scc_a_IW = 1;
       else
-        scc_a_IW = 0;
+        scc_b_IW = 0;
       ImageWriter_LisaEm_Init(port);
       ALERT_LOG(0, "Connected port %d to imagewriter", port);
       return;
@@ -10943,9 +10946,20 @@ extern "C" void iw_enddocuments(void)
 }
 
 // if any printer job has lingered for more than X seconds, flush that printer.
+extern "C" XTIMER scc_iw_last[2];
+
 void iw_check_finish_job(void)
 {
     int i;
+    // the serial ports' ImageWriters, 0 port B and 1 port A: a page idle
+    // for fifteen seconds is finished, as the parallel ports' are below
+    for (i = 0; i < 2; i++)
+      if (!!imagewriter[i] && scc_iw_last[i] != -1 &&
+          cpu68k_clocks - scc_iw_last[i] > FIFTEEN_SECONDS)
+      {
+        scc_iw_last[i] = -1;
+        imagewriter[i]->EndDocument();
+      }
     for (i = 2; i < 10; i++)
       if (!!imagewriter[i])
       {

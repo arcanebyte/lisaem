@@ -2540,44 +2540,15 @@ void ImageWriter::iw_spitout_wx(void)
     wxString savefilename;
     wxDateTime now = wxDateTime::Now();
 
-    // time contains : which is anathema to win32 (and classic mac os if we ever port there)
-    char time[40];
-    char date[40];
-    wxString T, D;
-    T = now.FormatISOTime();
-    D = now.FormatISODate();
-    char *t, *d;
-    t = (char *)(const char *)(T.c_str());
-    d = (char *)(const char *)(D.c_str());
-
-    int i, j;
-
-    for (i = 0, j = 0; i < 39 && d[i]; i++)
-    {
-        if (t[i] != ':' && t[i] != '/' && t[i] != '\\')
-        {
-            time[j] = t[i];
-            j++;
-        }
-        time[j] = 0;
-    }
-    for (i = 0, j = 0; i < 39 && d[i]; i++)
-    {
-        if (d[i] != ':' && d[i] != '/' && d[i] != '\\')
-        {
-            date[j] = d[i];
-            j++;
-        }
-        date[j] = 0;
-    }
-
+    // The page's name from the date and time, formatted by wxDateTime: this
+    // used to copy them through char pointers into FormatISOTime() and
+    // FormatISODate()'s temporary strings, which were gone by then, so the
+    // name came out cut short or garbled and the page could not be saved.
+    // No ':' in it, which win32 (and classic Mac OS) will not have.
     wxString pagenumber;
     pagenumber.Printf(_T("%04d"), ((int)(pagenum)));
     savefilename = destination + wxFileName::GetPathSeparator() +
-                   _T("iw") +
-                   // iwid +
-                   wxString(date, wxConvLocal, 2048) + // wxSTRING_MAXLEN) +
-                   wxString(time, wxConvLocal, 2048 /* wxSTRING_MAXLEN */) + pagenumber;
+                   _T("iw") + now.Format(_T("%Y%m%d-%H%M%S")) + _T("-") + pagenumber;
 
     wxString tempfilename;
     tempfilename = savefilename + _T(".bmp");
@@ -2585,6 +2556,11 @@ void ImageWriter::iw_spitout_wx(void)
     FILE *bmp;
     strncpy(tmp, CSTR(tempfilename), MAXPATHLEN);
     bmp = fopen(tmp, "wb");
+    if (!bmp)
+    {
+        fprintf(stderr, "ImageWriter: cannot write %s\n", tmp);
+        return;
+    }
     fwrite(bmphdr, 118, 1, bmp);
     fwrite(page, pagesize, 1, bmp);
     fclose(bmp);

@@ -2468,8 +2468,10 @@ void ImageWriter::iw_spitout_wx(void)
             0x23, 0x2e, 0, 0, // X resolution per meter?? (300dpi) 38-41
             0x23, 0x2e, 0, 0, // Y resolution per meter?? (300dpi) 42-45
 
-            15, 0, 0, 0, // 16,0,0,0                           // number of colors used             46-49
-            15, 0, 0, 0, // 16,0,0,0                           //                                   50-53
+            // all 16 of the table's colors: wx 3.2.11 will not read a pixel
+            // past the number given, and the darkest dots are color 15
+            16, 0, 0, 0, // number of colors used             46-49
+            16, 0, 0, 0, // number of important colors        50-53
 
             // color table                                                             54-...118
             // blue,gree,red,alpha
@@ -2569,7 +2571,14 @@ void ImageWriter::iw_spitout_wx(void)
     wxBitmap *bits;
     wxMemoryDC *pageDC;
 
-    img = new wxImage(tempfilename, wxBITMAP_TYPE_BMP);
+    img = new wxImage();
+    if (!img->LoadFile(tempfilename, wxBITMAP_TYPE_BMP))
+    {
+        // left as the BMP, not made into a black page
+        fprintf(stderr, "ImageWriter: page %d could not be read back from %s\n", (int)pagenum, tmp);
+        delete img;
+        return;
+    }
     bits = new wxBitmap(*img);
     pageDC = new wxMemoryDC();
     pageDC->SelectObject(*bits);

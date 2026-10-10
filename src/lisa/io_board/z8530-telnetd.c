@@ -238,6 +238,17 @@ int poll_telnet_serial_read(int portnum)
   if (port_state[portnum] == -1)
     return -1; // port disabled
 
+  // The SCC asks on every status read and interrupt check (both ports), and
+  // a poll() system call each time slowed the emulation to a crawl once an
+  // OS polled the SCC. Look at the socket at most once per emulated
+  // millisecond, still well ahead of 9600 baud (about 5200 clocks a char).
+  {
+    static XTIMER last_poll[MAX_SERIAL_PORTS + 1];
+    if (cpu68k_clocks - last_poll[portnum] < 5000 && cpu68k_clocks >= last_poll[portnum])
+      return -1;
+    last_poll[portnum] = cpu68k_clocks;
+  }
+
   if (port_state[portnum] == 0) // we're waiting for a telnet connection (LISTEN_STATE)
   {
     telnet_socklen_t clientlen = sizeof(telnetclient[portnum]);

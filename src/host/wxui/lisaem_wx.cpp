@@ -1910,6 +1910,7 @@ static void ram_dump_if_due(void)
 // the file. Bytes that arrive while a paste is still going wait for it.
 // A ^A (0x01) byte followed by any byte B sends B to the COPS as a raw key
 // code (bit 7 set: key down, clear: key up), so a script can hold a key.
+// A ^B (0x02) byte presses the Lisa's power switch.
 static void keyboard_file_if_due(void)
 {
     static int enabled = -1;
@@ -2100,6 +2101,43 @@ static void floppy_insert_if_due(void)
     fprintf(stderr, "LISAEM_FLOPPY_AT: inserted %s, result %d\n", path, r);
 }
 
+// LISAEM_FLOPPY_FILE=<file>: whenever the file changes, insert the disk
+// image whose path is its first line, as the menu's insert command does --
+// for an installer that asks for one disk after another.  The drive must be
+// empty by then (the Lisa ejects its disks itself).
+#include <sys/stat.h>
+static void floppy_file_if_changed(void)
+{
+    static int enabled = -1;
+    static const char *file;
+    static time_t seen = 0;
+    struct stat st;
+    char path[1024];
+    FILE *f;
+
+    if (enabled < 0)
+    {
+      file = getenv("LISAEM_FLOPPY_FILE");
+      enabled = (file != NULL && *file != '\0');
+    }
+    if (!enabled || stat(file, &st) != 0 || st.st_mtime == seen)
+      return;
+    seen = st.st_mtime;
+    f = fopen(file, "r");
+    if (!f)
+      return;
+    if (fgets(path, sizeof(path), f))
+    {
+      path[strcspn(path, "\r\n")] = '\0';
+      if (path[0])
+      {
+        int r = floppy_insert(path, 0);
+        fprintf(stderr, "LISAEM_FLOPPY_FILE: inserted %s, result %d\n", path, r);
+      }
+    }
+    fclose(f);
+}
+
 void LisaEmFrame::Update_Status(long elapsed,long idleentry)
 {
     static int counter;
@@ -2212,6 +2250,7 @@ void LisaEmFrame::Update_Status(long elapsed,long idleentry)
     mouse_move_if_due();
     mouse_file_if_due();
     floppy_insert_if_due();
+    floppy_file_if_changed();
 
 }
 
@@ -2461,6 +2500,11 @@ void LisaEmFrame::OnEmulationTimer(wxTimerEvent& event)
           {
             send_cops_keycode((uint8)paste_to_keyboard[idx_paste_to_kb + 1]);
             idx_paste_to_kb += 2;
+          }
+          else if (paste_from_keyboard_file && paste_to_keyboard[idx_paste_to_kb] == 0x02)
+          {
+            presspowerswitch(); // ^B: the Lisa's power switch, as the Key menu's
+            idx_paste_to_kb++;
           }
           else
             keystroke_cops(paste_to_keyboard[idx_paste_to_kb++]);

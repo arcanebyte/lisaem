@@ -1392,6 +1392,13 @@ void add_mouse_event(int16 x, int16 y, int8 button)
   //    }
 }
 
+// MacWorks Plus and Plus II run the Mac Plus ROM, whose interrupt handlers are
+// at $42xxxx.  (ROMBase, $2AE, is $400000 in MacWorks XL as well.)
+static int mac_plus_rom_running(void)
+{
+  return running_lisa_os == LISA_MACWORKS_RUNNING && lisa_ram_safe_getword(1, 0x64) == 0x0042;
+}
+
 void seek_mouse_event(void)
 {
   uint16 ratx, raty;
@@ -1483,6 +1490,21 @@ void seek_mouse_event(void)
       dx = 0;
       dy = 0;
     }
+  }
+
+  // The Mac Plus ROM speeds up large mouse movements, so steering its pointer
+  // overshoots and ends up at the edge of the screen.  Put it there instead:
+  // with the same position in MTemp ($828) and RawMouse ($82C) there is no
+  // movement to speed up, and CrsrNew ($8CE) has the Mac draw it.  Wait for
+  // that before sending a click, which happens where the Mac shows the pointer.
+  if ((dx | dy) && mac_plus_rom_running())
+  {
+    lisa_ram_safe_setword(1, 0x828, (uint16)mousequeue[1].y);
+    lisa_ram_safe_setword(1, 0x82a, (uint16)mousequeue[1].x);
+    lisa_ram_safe_setword(1, 0x82c, (uint16)mousequeue[1].y);
+    lisa_ram_safe_setword(1, 0x82e, (uint16)mousequeue[1].x);
+    lisa_ram_safe_setbyte(1, 0x8ce, lisa_ram_safe_getbyte(1, 0x8cf)); // CrsrCouple
+    return;
   }
 
   // do we need to move some more?  If so move, otherwise see if there has been a click, and send that.

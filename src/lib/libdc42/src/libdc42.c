@@ -2144,7 +2144,7 @@ some control characters in the source, so I archived it.
 #define getc(infile) ((FilePosition >= EndOfFilePosition) ? ((int)-1) : (uint8) * FilePosition++)
 #define putc(z, outfile)                           \
    {                                               \
-      if (PutFilePosition <= EndOfPutFilePosition) \
+      if (PutFilePosition < EndOfPutFilePosition)  \
          *PutFilePosition++ = z;                   \
    }
 
@@ -3312,11 +3312,13 @@ int LZHExpandBlock(uint8 *in, uint8 *out, int16 size, int sector)
    textsize = 20960; // size of DART block - ignore size param.
    codesize = 0;
    printcount = 0;
+   getbuf = 0; // each DART chunk is compressed on its own: drop bits left over from the last one
+   getlen = 0;
 
    // StartHuff();   //RA20060915 - speedup hack
    restore_huff();
    for (i = 0; i < N - LOOK_AHEAD; i++)
-      text_buf[i] = ' ';
+      text_buf[i] = 0; // DART starts with zeros here, not LZHUF's usual spaces
    r = N - LOOK_AHEAD;
    for (count = 0; count < textsize;)
    {

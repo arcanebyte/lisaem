@@ -7069,7 +7069,7 @@ void handle_powerbutton(void)
         my_lisaframe->runtime.Start(0);
         my_lisaframe->lastcrtrefresh = 0;
       }
-      else if (!romless)
+      else if (!romless && ret != -2) // -2: the user chose not to go on
         wxMessageBox(_T("Power on failed."), _T("Poweron Failed"), wxICON_INFORMATION | wxOK);
 
       if (ret > 1)

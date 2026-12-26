@@ -1576,6 +1576,14 @@ int dc42_add_tags(char *filename, uint32 tagsize)
    return 0;
 }
 
+// 1 if a compressed chunk is too big to be valid: DART stores a chunk uncompressed (size -1) when compressing
+// doesn't make it smaller. RLE sizes are in words, LZH in bytes; uncompressed images don't use the size.
+static int dart_chunk_too_big(uint8 compression_type, int16 blocksize)
+{
+   return (compression_type == 0 && blocksize > DART_CHUNK / 2) ||
+          (compression_type == 1 && blocksize > DART_CHUNK);
+}
+
 // this does not open the image
 int dart_is_valid_image(char *dartfilename)
 {
@@ -1629,6 +1637,11 @@ int dart_is_valid_image(char *dartfilename)
       dart_blocksize = (int16)(((uint8)fgetc(dart) << 8) | (uint8)fgetc(dart));
       if (feof(dart))
          return 0;
+      if (dart_chunk_too_big(dart_compression_type, dart_blocksize))
+      {
+         fclose(dart);
+         return 0;
+      }
       if (dart_blocksize != 0)
          totalsizes += DART_CHUNK_TAGS; // calc disk size without tags
    }
@@ -1709,6 +1722,11 @@ int dart_to_dc42(char *dartfilename, char *dc42filename)
       dart_blocksizes[i] = (int16)(((uint8)fgetc(dart) << 8) | (uint8)fgetc(dart));
       if (feof(dart))
          return -9;
+      if (dart_chunk_too_big(dart_compression_type, dart_blocksizes[i]))
+      {
+         fclose(dart);
+         return -10;
+      }
       if (dart_blocksizes[i] != 0)
          totalsizes += DART_CHUNK_TAGS; // calc disk size without tags
    }

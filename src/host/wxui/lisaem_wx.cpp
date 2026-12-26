@@ -10633,6 +10633,11 @@ int initialize_all_subsystems(void)
     setstatusbar("Initializing Expansion Card Slots");
     memset(dualparallelrom, 0xff, 2048);
 
+    // no cards yet: forget the ones from the last power on
+    get_exs0_pending_irq = get_exs0_pending_irq_empty;
+    get_exs1_pending_irq = get_exs1_pending_irq_empty;
+    get_exs2_pending_irq = get_exs2_pending_irq_empty;
+
     if (!my_lisaconfig->dualrom.IsEmpty())
     {
       strncpy(tmp, CSTR(my_lisaconfig->dualrom), MAXPATHLEN - 1);

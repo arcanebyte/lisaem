@@ -1421,22 +1421,13 @@ void lisa_wb_Oxdc00_cops_via1(uint32 addr, uint8 xvalue)
         7 T1HL value copied into T1HL, no transfer to T1CH
         */
 
-    case T1LL1:                    // Timer 1 Low Order Latch
-        DEBUG_LOG(0, "T1LL1");     // 6 T1LL same as write to reg4
-        via[1].via[T1CL] = xvalue; // 4 T1LC actually writes to T1LL only
+    case T1LL1: // Timer 1 Low Order Latch
+        DEBUG_LOG(0, "T1LL1");
+
+        // Register 6 only loads the low latch, as on the 6522: the counter is untouched and the timer
+        // doesn't start (writing T1CH does that).  The boot ROM's VIA test writes all 256 values here.
         via[1].via[T1LL] = xvalue;
-        via[1].t1_e = get_via_te_from_timer((via[1].via[T1LH] << 8) | via[1].via[T1LL]);
         via[1].last_port = port;
-
-        FIX_CLKSTOP_VIA_T1(1); // update cpu68k_clocks_stop if needed
-
-        // #ifdef DEBUG
-        via[1].t1_set_cpuclk = cpu68k_clocks;
-        // #endif
-        via_running = 1;
-        DEBUG_LOG(0, "ll-t1clk:%d T1 will now expire at:%llx - %llx cycles from now - clock now:%llx",
-                  ((via[1].via[T1LH] << 8) | via[1].via[T1LL]), via[1].t1_e, via[1].t1_e - cpu68k_clocks, cpu68k_clocks);
-
         return;
 
     case T1LH1:
@@ -1800,7 +1791,7 @@ uint8 lisa_rb_Oxdc00_cops_via1(uint32 addr)
 
     case T1LL1: // Timer 1 Low Order Latch
         DEBUG_LOG(0, "T1LL1");
-        VIA_CLEAR_IRQ_T1(1); // clear T1 irq on T1 read low or write high - does this clear the timer? // 2020.11.06 re-enabling this and fixing via #
+        // reading the latch doesn't clear the T1 flag on the 6522; reading T1CL does
         via[1].last_port = port;
 
         return (via[1].via[T1LL]);

@@ -2678,8 +2678,10 @@ uint32 lisa_rl_Oxc000_flopmem(uint32 xaddr)
 
 void lisa_wb_Oxc000_flopmem(uint32 addr, uint8 data)
 {
-    // skip ram speedup hack - only for the right kinds of ROM
-    if (cheat_ram_test && addr == 0x00fcc18d && lisarom[0x3ffc] == 0x02 && lisarom[0x3ffd] >= 'F')
+    // skip ram speedup hack - only for the right kinds of ROM, and only for writes made by the boot ROM itself
+    // Other programs, such as LOS Preferences or a PRAM test, can read back what they wrote to the PRAM.
+    if (cheat_ram_test && addr == 0x00fcc18d && (pc24 & 0x00ff0000) == 0x00fe0000 &&
+        lisarom[0x3ffc] == 0x02 && lisarom[0x3ffd] >= 'F')
         data &= (0xff - 64); // trick ROM into doing one pass of memory test so as to speed it up.
 
     //   if (addr>0xfcc160 && addr<0xfcc200)

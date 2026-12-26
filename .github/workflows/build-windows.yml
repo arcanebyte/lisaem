@@ -39,6 +39,12 @@ jobs:
       - name: Install Cygwin
         uses: cygwin/cygwin-install-action@master
         with:
+          # Download mirrors, tried in order. The action's default (mirrors.kernel.org) alone
+          # has become unreliable: see https://github.com/cygwin/cygwin-install-action/issues/52
+          site: >-
+            https://cygwin.mirror.constant.com/
+            https://www.mirrorservice.org/sites/sourceware.org/pub/cygwin/
+            https://mirrors.kernel.org/sourceware/cygwin/
           # Provide a list of Cygwin packages to install
           packages: mingw64-x86_64-gcc-core mingw64-x86_64-gcc-debug-info mingw64-x86_64-gcc-g++ mingw64-x86_64-gcc-objc gcc-core gcc-g++ make zip
 

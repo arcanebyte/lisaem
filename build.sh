@@ -622,6 +622,9 @@ needclean=0
 [[ "$LASTWHICHWXCONFIG" != "$WHICHWXCONFIG" ]] && needclean=1 #&& echo "Clean Needed: WHICHWXCONFIG Changed" 1>&2
 [[ "$LASTARCH" != "$ARCH"                   ]] && needclean=1 #&& echo "Clean Needed: ARCH Changed" 1>&2
 [[ "$LASTSLIRP" != "$WITHSLIRP"             ]] && needclean=1 #&& echo "Clean Needed: WITHSLIRP Changed" 1>&2
+# a changed header can affect any file, and the lists of source files don't say which. (leaves out the generated ones)
+HEADERSUM="$( find . -name '*.h' ! -name built_by.h ! -name machine.h ! -name 'def68k-*.h' -exec cksum {} + | sort | cksum )"
+[[ "$LASTHEADERSUM" != "$HEADERSUM"         ]] && needclean=1 #&& echo "Clean Needed: a header changed" 1>&2
 # display mode changes affect only the main executable, mark it for recomoilation
 if [[ "$WITHBLITS" != "$LASTBLITS" ]]; then
   # rm -rf ./lisa/lisaem_wx.o ./lisa/lisaem ./lisa/lisaem.exe ./lisa/${SOFTWARE}.app;
@@ -637,6 +640,7 @@ LASTSIXTYFOURBITS="$SIXTYFOURBITS"
 LASTWHICHWXCONFIG="$WHICHWXCONFIG"
 LASTARCH="$ARCH"
 LASTSLIRP="$WITHSLIRP"
+LASTHEADERSUM="$HEADERSUM"
 ENDLAST
 
 [[ "$needclean" -gt 0 ]] && CLEAN

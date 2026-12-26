@@ -1333,6 +1333,9 @@ int RLEExpandBlock(uint8 *in, uint8 *out, int16 size, int sector)
       size--;
       s = (c1 << 8) | (c2); // read a size word from input buffer
 
+      if (i >= os) // damaged image: no data left for this run
+         break;
+
       if (s == 0 || s >= DART_CHUNK || s <= -DART_CHUNK)
       {
          continue;
@@ -1365,7 +1368,7 @@ int RLEExpandBlock(uint8 *in, uint8 *out, int16 size, int sector)
             out[o] = c1;
             out[o + 1] = c2;
             o += 2;
-         } while (s > 0 && o < DART_CHUNK); // && i<os);
+         } while (s > 0 && o < DART_CHUNK && i < os);
       }
    }
 
@@ -1930,11 +1933,11 @@ int dc42_extract_macbinii(char *infilename)
 
       int32 datasz = (int32)datasize;
 
-      while (datasz >= 0)
+      while (datasz > 0)
       {
          int i;
-         i = fread(buffer, datasz >= 65536 ? 65536 : datasize, 1, infile);
-         i = fwrite(buffer, datasz >= 65536 ? 65536 : datasize, 1, datafork);
+         i = fread(buffer, datasz >= 65536 ? 65536 : datasz, 1, infile);
+         i = fwrite(buffer, datasz >= 65536 ? 65536 : datasz, 1, datafork);
          datasz -= 65536;
       }
       fclose(infile);

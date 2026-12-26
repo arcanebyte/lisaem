@@ -2292,7 +2292,14 @@ void write_serial_port_pipe(unsigned int port, char data)
   if (fd < 0)
     return;
 
-  if (write(fd, &out, 1) != 1)
+  // The pipe doesn't block and doesn't raise SIGPIPE: see open_serial_pipe in
+  // lisaem_wx.cpp.  A byte that doesn't fit because the command isn't reading
+  // is lost, as on a serial line without handshaking.
+  int flags = 0;
+#ifdef MSG_NOSIGNAL
+  flags |= MSG_NOSIGNAL; // where there is no SO_NOSIGPIPE
+#endif
+  if (send(fd, &out, 1, flags) != 1)
     DEBUG_LOG(0, "Could not write byte to pipe on scc port:%d", port);
 }
 

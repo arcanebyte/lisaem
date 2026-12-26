@@ -221,6 +221,13 @@ long emulation_time = 25;
 #include <sys/param.h>
 #endif
 
+#ifndef __MSVCRT__
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/socket.h>
+#include <thread>
+#endif
+
 #define DEPTH 32
 
 #ifndef MAXPATHLEN
@@ -9900,7 +9907,58 @@ extern "C" void init_tty_serial_port(int port, char *config);
 
 extern "C" void init_terminal_serial_port(int port);
 
+#ifndef __MSVCRT__
+// The command connected to each serial port set to Pipe. popen's "r+" gives a
+// socket, to the command's standard input and output.
+static FILE *serial_pipe[2];
+static char serial_pipe_command[2][MAXPATHLEN];
 
+static void close_serial_pipe(int port)
+{
+    FILE *f = serial_pipe[port];
+    if (!f)
+      return;
+    serial_pipe[port] = NULL;
+    shutdown(fileno(f), SHUT_RDWR); // the command sees end of file
+    // pclose waits for the command to exit, which may take it a while
+    std::thread([f] { pclose(f); }).detach();
+}
+
+// Is the command still there? False once it has closed its end, or exited.
+static bool serial_pipe_alive(int port)
+{
+    char c;
+    ssize_t n = recv(fileno(serial_pipe[port]), &c, 1, MSG_PEEK);
+    return n > 0 || (n < 0 && (errno == EAGAIN || errno == EINTR));
+}
+
+// Ports are connected again each time the Lisa restarts. A command that is
+// still running stays connected, as a serial cable would, rather than a second
+// copy being started.
+static FILE *open_serial_pipe(int port, const char *command)
+{
+    if (serial_pipe[port] && !strcmp(serial_pipe_command[port], command) && serial_pipe_alive(port))
+      return serial_pipe[port];
+
+    close_serial_pipe(port);
+    FILE *f = popen(command, "r+");
+    if (!f)
+      return NULL;
+
+    // never wait for the command, or LisaEm would freeze while it isn't reading
+    // (not MSG_DONTWAIT on each send: macOS ignores it)
+    fcntl(fileno(f), F_SETFL, fcntl(fileno(f), F_GETFL) | O_NONBLOCK);
+    int size = 256 * 1024; // room for output while the command is busy
+    setsockopt(fileno(f), SOL_SOCKET, SO_SNDBUF, &size, sizeof(size));
+#ifdef SO_NOSIGPIPE
+    int on = 1; // writing after the command exits must not kill LisaEm
+    setsockopt(fileno(f), SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
+#endif
+    serial_pipe[port] = f;
+    snprintf(serial_pipe_command[port], sizeof(serial_pipe_command[port]), "%s", command);
+    return f;
+}
+#endif
 
 extern "C" void connect_device_to_serial(int port, FILE **scc_port_F, uint8 *serial,
     wxString *setting, wxString *param, wxString *xon, int *scc_telnet_port) {
@@ -9917,6 +9975,10 @@ extern "C" void connect_device_to_serial(int port, FILE **scc_port_F, uint8 *ser
 
     xonenabled[port] = (xon->IsSameAs(_T("1")));
     ALERT_LOG(0, "Set XONOFF handshaking for port %d to %d", port, xonenabled[port]);
+#ifndef __MSVCRT__
+    if (!setting->IsSameAs(_T("Pipe"), false))
+      close_serial_pipe(port); // the port was a pipe, and is now something else
+#endif
     if (setting->IsSameAs(_T("LOOPBACK"), false))
     {
       *scc_port_F = NULL;
@@ -9953,7 +10015,11 @@ extern "C" void connect_device_to_serial(int port, FILE **scc_port_F, uint8 *ser
 
     if (setting->IsSameAs(_T("Pipe"), false))
     {
+#ifndef __MSVCRT__
+      *scc_port_F = open_serial_pipe(port, cstr_param);
+#else
       *scc_port_F = popen(cstr_param, "r+");
+#endif
       if (!*scc_port_F)
       {
         wxString err = wxString();

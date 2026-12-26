@@ -36,6 +36,7 @@ static FLIFLO_QUEUE_t IRQq;
 static int myirq = 0;
 
 static int vcount = 0; // video irq phase
+static XTIMER lastvideotimimgreset = 0; // see reset_video_timing()
 
 void init_IRQ(void)
 {
@@ -43,6 +44,10 @@ void init_IRQ(void)
     DEBUG_LOG(0, "initializing IRQ queue.  IRQq:%p  MAXIRQQUEUE:%d\n", &IRQq, MAXIRQQUEUE);
     s = fliflo_buff_create(&IRQq, MAXIRQQUEUE); // valgrind reports leak here 65 bytes, but not critical
     DEBUG_LOG(0, "IRQq:%p after init status:%d\n\n", &IRQq, s);
+
+    // cpu68k_clocks starts again from 0 on every power-on.  A time left over from the last one makes
+    // reset_video_timing() skip its first reset, and the boot ROM's video test fails with error 42.
+    lastvideotimimgreset = 0;
 }
 
 uint8 IRQRingGet(void)
@@ -800,7 +805,6 @@ extern void LisaScreenRefresh(void);
 // 1/0001bd20 (0 0/0/0) : 0839 0002 00fc f801        : .9...... :  106 : BTST.B     #$02,$00fcf801  SRC:clk:00000000105f56e9 +20 clks
 // 1/0001bd28 (0 0/0/0) : 66ee                       : f.       : 1053 : BNE.B      $0001bd18  SRC:clk:00000000105f56fd +8 clks
 // so added a limit on how often you can reset the VTIR
-static XTIMER lastvideotimimgreset = 0;
 void reset_video_timing(void)
 {
     // if you keep mashing on enable VTIR in a loop, this will only reset the circuitry once

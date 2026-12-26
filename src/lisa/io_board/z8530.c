@@ -135,10 +135,12 @@ int total_scc_received_chars = 0; // Total number of characters received from th
 //    marks the port busy; when the byte has gone (z8530_tx_done, after
 //    Z8530_XMIT_DELAY cycles) it is set -- "transmit buffer empty".  WR0
 //    command 5 (Reset Tx Int Pending) clears it.
-//  * external/status (scc_ext_ip): latched.  Set by a WR14 write (baud
-//    rate generator); WR0 command 2 (Reset Ext/Status Interrupts) clears it.
+//  * external/status (scc_ext_ip): latched.  Nothing sets it yet: changes of
+//    DCD, CTS and so on are not reported.  (A WR14 write is not such a
+//    change.)  WR0 command 2 (Reset Ext/Status Interrupts) clears it.
 //  * receive: not stored -- pending whenever received bytes are waiting
-//    (scc_rx_ip), so it cannot be lost and comes back by itself.
+//    (scc_rx_ip), so it cannot be lost and comes back by itself.  In WR1
+//    mode 1 (first character only) it also has to be armed.
 //
 // A source interrupts only while its enable bit in its port's WR1 is on
 // (and WR9 MIE).  The Lisa OS driver sets WR1 to 0 to keep its own port's
@@ -1004,14 +1006,17 @@ void z8530_tx_done(void)
 }
 
 // Receive interrupt pending on port P: bytes are waiting, the receiver is
-// on, and receive interrupts are on (WR1 mode 1 or 2), or "interrupt on
-// next character" was requested (WR0 command 4).  Mode 3 (special
-// condition only) does not interrupt for ordinary characters.
+// on, and WR1's receive interrupt mode asks for it.  Mode 2 interrupts for
+// every character.  Mode 1 interrupts for the first character only: selecting
+// it arms the interrupt (irq_on_next_rx_char), reading a character disarms
+// it, and WR0 command 4 (Enable Int on Next Rx Character) arms it again.
+// Mode 0 is off, and mode 3 (special condition only) does not interrupt for
+// ordinary characters.
 static int scc_rx_ip(int p)
 {
   return HAS_DATA(p) && scc_w[p].s.wr3.r.rxenable &&
-         (irq_on_next_rx_char[p] || scc_w[p].s.wr1.r.rxintmode == 1 ||
-          scc_w[p].s.wr1.r.rxintmode == 2);
+         (scc_w[p].s.wr1.r.rxintmode == 2 ||
+          (scc_w[p].s.wr1.r.rxintmode == 1 && irq_on_next_rx_char[p]));
 }
 
 // RR3: the pending interrupts that are enabled, in the Zilog bit layout:
@@ -1252,9 +1257,7 @@ void lisa_wb_Oxd200_sccz8530(uint32 address, uint8 data)
       break;
     case 4:
       DEBUG_LOG(0, "WR0:irq on next rx char");
-      scc_w[port].s.wr1.r.rxintmode = 1; // maybe this is all I'd need for this?
-
-      irq_on_next_rx_char[port] = 1; // might not need this variable anymore.
+      irq_on_next_rx_char[port] = 1; // arms mode 1 again; WR1's mode does not change
 
       scc_w[port].s.wr0.r.cmd = 0; // clear command for next cycle (except for previous highpoint)
       break;
@@ -1288,6 +1291,8 @@ void lisa_wb_Oxd200_sccz8530(uint32 address, uint8 data)
 
   case 1:
     scc_w[port].w[1] = data;
+    if (scc_w[port].s.wr1.r.rxintmode == 1)
+      irq_on_next_rx_char[port] = 1; // first character only: armed for the first one
     DEBUG_LOG(0, "Write to 1 odata=%02x data=%02x", odata, data);
 
     DEBUG_LOG(0, "wr1:irq: extintenable:%d, txintenable:%d, parityspecial:%d, rxintmode:%d, waitdmareqon:%d, waitdmareqfn:%d, waitdmareqenable:%d",
@@ -1516,10 +1521,6 @@ void lisa_wb_Oxd200_sccz8530(uint32 address, uint8 data)
 
     DEBUG_LOG(0, "chb irq ext pending:%d", scc_r[1].s.rr3.r.ch_b_ext_status_irq_pending);
     DEBUG_LOG(0, "cha irq ext pending:%d", scc_r[1].s.rr3.r.ch_a_ext_status_irq_pending);
-    // as before: a WR14 write raises an external/status interrupt (it is
-    // delivered only while WR1 enables ext/status interrupts)
-    EXT_STATUS_CHANGE(port);
-
     DEBUG_LOG(0, "dtr req: %d", scc_w[port].s.wr14.r.dtr_req_fn);
     DEBUG_LOG(0, "autoecho: %d", scc_w[port].s.wr14.r.auto_echo);
     DEBUG_LOG(0, "loopback: %d", scc_w[port].s.wr14.r.localloopback);

@@ -2144,7 +2144,7 @@ some control characters in the source, so I archived it.
 #define getc(infile) ((FilePosition >= EndOfFilePosition) ? ((int)-1) : (uint8) * FilePosition++)
 #define putc(z, outfile)                           \
    {                                               \
-      if (PutFilePosition <= EndOfPutFilePosition) \
+      if (PutFilePosition < EndOfPutFilePosition)  \
          *PutFilePosition++ = z;                   \
    }
 

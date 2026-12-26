@@ -1626,10 +1626,16 @@ int dart_is_valid_image(char *dartfilename)
 
    dart_compression_type = fgetc(dart);
    if (dart_compression_type > 2)
+   {
+      fclose(dart);
       return 0;
+   }
    dart_disk_type = fgetc(dart);
    if ((dart_disk_type > 3 && dart_disk_type < 16) || (dart_disk_type > 18))
+   {
+      fclose(dart);
       return 0;
+   }
 
    dart_size = ((fgetc(dart) << 8) | (fgetc(dart))); // size is in kb
 
@@ -1639,7 +1645,10 @@ int dart_is_valid_image(char *dartfilename)
    {
       dart_blocksize = (int16)(((uint8)fgetc(dart) << 8) | (uint8)fgetc(dart));
       if (feof(dart))
+      {
+         fclose(dart);
          return 0;
+      }
       if (dart_chunk_too_big(dart_compression_type, dart_blocksize))
       {
          fclose(dart);
@@ -1649,6 +1658,7 @@ int dart_is_valid_image(char *dartfilename)
          totalsizes += DART_CHUNK_TAGS; // calc disk size without tags
    }
 
+   fclose(dart);
    totalsizesec = totalsizes / 512;
 
    // so far so good, is the size a known valid DART disk size?
@@ -1711,10 +1721,16 @@ int dart_to_dc42(char *dartfilename, char *dc42filename)
    }
    dart_compression_type = fgetc(dart);
    if (dart_compression_type > 2)
+   {
+      fclose(dart);
       return -10;
+   }
    dart_disk_type = fgetc(dart);
    if ((dart_disk_type > 3 && dart_disk_type < 16) || (dart_disk_type > 18))
-      return 10; //;DC42_RET_CODE(F,10,"Unrecognized DART image disk type",return F->retval);
+   {
+      fclose(dart);
+      return 10;
+   } //;DC42_RET_CODE(F,10,"Unrecognized DART image disk type",return F->retval);
 
    dart_size = ((fgetc(dart) << 8) | (fgetc(dart))); // size is in kb
 
@@ -1724,7 +1740,10 @@ int dart_to_dc42(char *dartfilename, char *dc42filename)
    {
       dart_blocksizes[i] = (int16)(((uint8)fgetc(dart) << 8) | (uint8)fgetc(dart));
       if (feof(dart))
+      {
+         fclose(dart);
          return -9;
+      }
       if (dart_chunk_too_big(dart_compression_type, dart_blocksizes[i]))
       {
          fclose(dart);
@@ -1753,13 +1772,19 @@ int dart_to_dc42(char *dartfilename, char *dc42filename)
                    ((totalsizesec == 1440 || totalsizesec == 2880) ? 0 : (totalsizesec * 12)));
 
    if (i)
+   {
+      fclose(dart);
       return i;
+   }
 
    // open the DC42 image
 
    // printf("Opening %s \n",dc42filename);
    if (dc42_open(F, dc42filename, "w"))
+   {
+      fclose(dart);
       return -99;
+   }
 
    // decompress and copy DART data to the DC42 image.
    for (sectornum = 0, i = 0; i < dart_blocks && dart_blocksizes[i]; i++)
@@ -1767,7 +1792,11 @@ int dart_to_dc42(char *dartfilename, char *dc42filename)
       // printf("chunk:%d sectornum:%d,compression_type:%d feof:%d\n",i,sectornum,dart_compression_type,feof(dart));
 
       if (feof(dart))
+      {
+         dc42_close_image(F);
+         fclose(dart);
          return -99; // DC42_RET_CODE(F,-99,"Unexpected EOF while reading DART file",return F->retval);
+      }
 
       memset(dart_block_out, 0x00, DART_CHUNK); // empty the block
       if (dart_blocksizes[i] < 0 || dart_compression_type == 2)
@@ -1804,6 +1833,8 @@ int dart_to_dc42(char *dartfilename, char *dc42filename)
 #else
          if (dart_compression_type == 1)
          {             // LZHExpandBlock(dart_block_in,dart_block_out,dart_blocksizes[i]);
+            dc42_close_image(F);
+            fclose(dart);
             return -3; //;DC42_RET_CODE(F,-3,"I don't know how to deal with LZH compressed DART files.  Sorry.",return F->retval);
          }
 #endif
@@ -1849,7 +1880,7 @@ int dc42_is_valid_macbinii(char *infilename, char *creatortype)
 
       uint32 datasize = (buffer[83] << 24) | (buffer[84] << 16) | (buffer[85] << 8) | (buffer[86]);
       uint32 resrsize = (buffer[87] << 24) | (buffer[88] << 16) | (buffer[89] << 8) | (buffer[90]);
-      uint16 header2 = (buffer[120] << 16) | (buffer[121]);
+      uint16 header2 = (buffer[120] << 8) | (buffer[121]);
       if (header2 & 127)
          header2 = (header2 | 127) + 1;
       buffer[1] += 2;
@@ -1911,7 +1942,7 @@ int dc42_extract_macbinii(char *infilename)
 
       uint32 datasize = (buffer[83] << 24) | (buffer[84] << 16) | (buffer[85] << 8) | (buffer[86]);
       uint32 resrsize = (buffer[87] << 24) | (buffer[88] << 16) | (buffer[89] << 8) | (buffer[90]);
-      uint16 header2 = (buffer[120] << 16) | (buffer[121]);
+      uint16 header2 = (buffer[120] << 8) | (buffer[121]);
       if (header2 & 127)
          header2 = (header2 | 127) + 1;
       buffer[1] += 2;

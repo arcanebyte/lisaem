@@ -7069,7 +7069,7 @@ void handle_powerbutton(void)
         my_lisaframe->runtime.Start(0);
         my_lisaframe->lastcrtrefresh = 0;
       }
-      else if (!romless)
+      else if (!romless && ret != -2) // -2: the user chose not to go on
         wxMessageBox(_T("Power on failed."), _T("Poweron Failed"), wxICON_INFORMATION | wxOK);
 
       if (ret > 1)
@@ -10633,6 +10633,11 @@ int initialize_all_subsystems(void)
     setstatusbar("Initializing Expansion Card Slots");
     memset(dualparallelrom, 0xff, 2048);
 
+    // no cards yet: forget the ones from the last power on
+    get_exs0_pending_irq = get_exs0_pending_irq_empty;
+    get_exs1_pending_irq = get_exs1_pending_irq_empty;
+    get_exs2_pending_irq = get_exs2_pending_irq_empty;
+
     if (!my_lisaconfig->dualrom.IsEmpty())
     {
       strncpy(tmp, CSTR(my_lisaconfig->dualrom), MAXPATHLEN - 1);
@@ -10807,6 +10812,7 @@ extern "C" int pickprofilesize(char *filename, int allowexisting)
           strncpy(filename, CSTR(openfile), FILENAME_MAX);
 
           DC42ImageType P;
+          memset(&P, 0, sizeof(P)); // not filled in if the file can't be opened
 
           check = dc42_auto_open(&P, filename, "");
           // if we failed to open, or it's not at least a 5MB dc42 image, alert and don't accept
@@ -10815,7 +10821,8 @@ extern "C" int pickprofilesize(char *filename, int allowexisting)
             filename[0] = 0; // clear return file
             messagebox("The selected file is either not a proper DC42 image, or it's not a ProFile/Widget image.", "Sorry Not a Lisa Hard Disk Image");
           }
-          P.close_image(&P);
+          if (!check)
+            P.close_image(&P);
           check = 0;
         }
         else // cancel selected, fall through and clear the file name.

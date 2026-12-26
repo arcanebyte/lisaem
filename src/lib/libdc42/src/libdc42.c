@@ -1333,6 +1333,9 @@ int RLEExpandBlock(uint8 *in, uint8 *out, int16 size, int sector)
       size--;
       s = (c1 << 8) | (c2); // read a size word from input buffer
 
+      if (i >= os) // damaged image: no data left for this run
+         break;
+
       if (s == 0 || s >= DART_CHUNK || s <= -DART_CHUNK)
       {
          continue;
@@ -1365,7 +1368,7 @@ int RLEExpandBlock(uint8 *in, uint8 *out, int16 size, int sector)
             out[o] = c1;
             out[o + 1] = c2;
             o += 2;
-         } while (s > 0 && o < DART_CHUNK); // && i<os);
+         } while (s > 0 && o < DART_CHUNK && i < os);
       }
    }
 
@@ -1576,6 +1579,14 @@ int dc42_add_tags(char *filename, uint32 tagsize)
    return 0;
 }
 
+// 1 if a compressed chunk is too big to be valid: DART stores a chunk uncompressed (size -1) when compressing
+// doesn't make it smaller. RLE sizes are in words, LZH in bytes; uncompressed images don't use the size.
+static int dart_chunk_too_big(uint8 compression_type, int16 blocksize)
+{
+   return (compression_type == 0 && blocksize > DART_CHUNK / 2) ||
+          (compression_type == 1 && blocksize > DART_CHUNK);
+}
+
 // this does not open the image
 int dart_is_valid_image(char *dartfilename)
 {
@@ -1629,6 +1640,11 @@ int dart_is_valid_image(char *dartfilename)
       dart_blocksize = (int16)(((uint8)fgetc(dart) << 8) | (uint8)fgetc(dart));
       if (feof(dart))
          return 0;
+      if (dart_chunk_too_big(dart_compression_type, dart_blocksize))
+      {
+         fclose(dart);
+         return 0;
+      }
       if (dart_blocksize != 0)
          totalsizes += DART_CHUNK_TAGS; // calc disk size without tags
    }
@@ -1709,6 +1725,11 @@ int dart_to_dc42(char *dartfilename, char *dc42filename)
       dart_blocksizes[i] = (int16)(((uint8)fgetc(dart) << 8) | (uint8)fgetc(dart));
       if (feof(dart))
          return -9;
+      if (dart_chunk_too_big(dart_compression_type, dart_blocksizes[i]))
+      {
+         fclose(dart);
+         return -10;
+      }
       if (dart_blocksizes[i] != 0)
          totalsizes += DART_CHUNK_TAGS; // calc disk size without tags
    }
@@ -1912,11 +1933,11 @@ int dc42_extract_macbinii(char *infilename)
 
       int32 datasz = (int32)datasize;
 
-      while (datasz >= 0)
+      while (datasz > 0)
       {
          int i;
-         i = fread(buffer, datasz >= 65536 ? 65536 : datasize, 1, infile);
-         i = fwrite(buffer, datasz >= 65536 ? 65536 : datasize, 1, datafork);
+         i = fread(buffer, datasz >= 65536 ? 65536 : datasz, 1, infile);
+         i = fwrite(buffer, datasz >= 65536 ? 65536 : datasz, 1, datafork);
          datasz -= 65536;
       }
       fclose(infile);

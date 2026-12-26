@@ -517,6 +517,7 @@ void flag_via_t1_irq(int i)
     latch = (V->via[T1LH] << 8) | (V->via[T1LL]);
     rate = (latch ? ((cpu68k_clocks - V->t1_set_cpuclk) / latch) : 0);
 
+    XTIMER expired_at = V->t1_e; // when it was due, which is at or a little before now: the CPU only stops between instructions
     V->t1_e = -1;
     V->via[IFR] |= VIA_IRQ_BIT_T1;
     if (V->via[IER] & VIA_IRQ_BIT_T1)
@@ -550,13 +551,26 @@ void flag_via_t1_irq(int i)
         V->via[T1CL] = V->via[T1LL]; // continous irq PB7 disabled -- just reload timer
         V->via[T1CH] = V->via[T1LH];
         V->t1_e = get_via_te_from_timer((V->via[T1CH] << 8) | V->via[T1CL]);
+        V->t1_set_cpuclk = cpu68k_clocks;
+
+        // A 6522 in free run reloads on the cycle the counter reaches its end, and a period is the latch plus 2
+        // cycles (N+1.5 to the first interrupt, N+2 after). Counting each period from "now" instead lets every
+        // one absorb the overshoot of the instruction that was running, so the rate drifts and the interrupts
+        // jitter. Count from the deadline that expired, as long as that is still a current one.
+        if (V->t1_e != (XTIMER)-1 && expired_at > 0 && expired_at <= cpu68k_clocks)
+        {
+            XTIMER next = expired_at + VIACLK_TO_CPUCLK(((V->via[T1CH] << 8) | V->via[T1CL]) + 2);
+            if (next > cpu68k_clocks)
+            {
+                V->t1_e = next;
+                V->t1_set_cpuclk = expired_at;
+            }
+        }
 
         DEBUG_LOG(0, "VIA:%d T1 Timer went to 0, reloaded with:%04x will go off after clock=%016llx, clock is now:%016llx\n",
                   V->vianum,
                   ((V->via[T1CH] << 8) | V->via[T1CL]),
                   V->t1_e, cpu68k_clocks);
-
-        V->t1_set_cpuclk = cpu68k_clocks;
         break;
     }
 
@@ -594,7 +608,7 @@ void get_next_timer_event(void)
         if (via[i].active)  // which are marked as active.
         {
             // Shift Register Timing
-            if (via[i].sr_e > cpu68k_clocks && is_vector_available(via[i].irqnum))
+            if (via[i].sr_e > cpu68k_clocks)
             {
                 DEBUG_LOG(0, "via#%d sr_e:       :%ld \t(diff:%016llx)", i, via[i].sr_e, via[i].sr_e - cpu68k_clocks);
                 if (cpu68k_clocks_stop > via[i].sr_e) // about to fire in this frame?
@@ -670,7 +684,7 @@ void get_next_timer_event(void)
             ////////////////////// timer 2/////////////////////////////////////////////////////////////
             if (via[i].t2_e != (XTIMER)0xffffffffffffffff)
             {
-                if (via[i].t2_e > cpu68k_clocks && is_vector_available(via[i].irqnum))
+                if (via[i].t2_e > cpu68k_clocks)
                 {
                     DEBUG_LOG(0, "via#%d t2_e:       :%016llx \t(diff:%016llx)", i, via[i].t2_e, via[i].t2_e - cpu68k_clocks);
                     if (cpu68k_clocks_stop > via[i].t2_e) // same as above, only for timer 2
@@ -693,7 +707,7 @@ void get_next_timer_event(void)
             ////////////////////// timer 1 //////////////////////////////////////////////////////////////
             if ((via[i].via[T1LH] | via[i].via[T1LL]) && (via[i].t1_e != (XTIMER)0xffffffffffffffff)) // 2020.11.06
             {
-                if (via[i].t1_e > cpu68k_clocks && is_vector_available(via[i].irqnum))
+                if (via[i].t1_e > cpu68k_clocks)
                 {
                     DEBUG_LOG(0, "via#%d t1_e:       :%16llx \t(diff:%016llx)", i, via[i].t1_e, via[i].t1_e - cpu68k_clocks);
                     if (cpu68k_clocks_stop > via[i].t1_e) // about to fire in this frame?
@@ -706,7 +720,9 @@ void get_next_timer_event(void)
                     flag_via_t1_irq(i); // cpu68k_clocks_stop=cpu68k_clocks+175; next_expired_timer=i;} }      // oops! it expired, but we missed it!
             }
 
-            if (!!(via[i].via[IER] & via[i].via[IFR]))
+            // Bit 7 is not a source: IER always reads back with it set and IFR keeps it while any flag is up, so
+            // without the mask a pending but disabled flag (COPS data, CA1) would raise a level-2 interrupt with no cause.
+            if (!!(via[i].via[IER] & via[i].via[IFR] & 0x7f))
             {
                 // From an I/O access (reset_video_timing) the CPU is in the
                 // middle of an instruction, and taking the interrupt here

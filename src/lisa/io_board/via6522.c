@@ -133,6 +133,17 @@
 #define IN_VIA6522_C
 #include <vars.h>
 
+// Embedded/web hosts that render the speaker themselves define LISA_HOST_AUDIO and are told whenever any
+// register that shapes the sound changes (timer 2, the shift register, ACR, and the volume bits of port B),
+// so they can reconstruct the signal with exact timing. Without the define this compiles to nothing.
+#ifdef LISA_HOST_AUDIO
+extern void host_audio_changed(void);
+#define HOST_AUDIO_CHANGED() host_audio_changed()
+#else
+#define HOST_AUDIO_CHANGED() ((void)0)
+#endif
+
+
 extern void set_next_timer_id(uint8 x);
 
 #define VIA_SET_CB2(x)                      \
@@ -1261,6 +1272,7 @@ void via1_orb(uint8 data)
     if ((via[1].via[DDRB] & 0x0e))
     {
         volume = ((volume << 1) & (0x0e ^ (via[1].via[DDRB] & 0x0e))) | (data & via[1].via[DDRB] & 0x0e) >> 1;
+        HOST_AUDIO_CHANGED(); // volume is part of the sound, and used to be invisible to the host
         return;
     }
 
@@ -1295,6 +1307,7 @@ void via1_orb(uint8 data)
 
 void chk_sound_play(void)
 {
+    HOST_AUDIO_CHANGED();
     if (via[1].via[SHIFTREG] != 0 && via[1].via[T2LL] != 0 && ((via[1].via[ACR] & 0x10) == 0x10))
     {
         sound_play(via[1].via[T2LH] << 8 | (via[1].via[T2LL])); // enable sound, smaller the higher the pitch.
@@ -1388,7 +1401,7 @@ void lisa_wb_Oxdc00_cops_via1(uint32 addr, uint8 xvalue)
         if (xvalue && xvalue != via[1].via[DDRB]) // only try the write if the mask has changed
         {
             via[1].via[DDRB] = xvalue;                     // do not optimize this out!
-            via1_orb(via[1].via[ORBB] & via[1].via[DDRB]); // output the data that was masked off
+            via1_orb(via[1].via[ORB] & via[1].via[DDRB]); // output the data that was masked off (VIA1 keeps it in ORB, see IRB1)
             return;
         }
         else
@@ -1761,7 +1774,10 @@ uint8 lisa_rb_Oxdc00_cops_via1(uint32 addr)
         via[1].via[IRBB] = via1_irb(0); // read full byte into shadow
 
         // now =        input shadow       input enabled bits       |  output shadow       output enabled bits
-        via[1].via[IRB] = (via[1].via[IRBB] & (0xff ^ via[1].via[DDRB])) | (via[1].via[ORBB] & via[1].via[DDRB]);
+        // The output bits read back as written (a 6522 returns ORB for an output pin). VIA1's writes land in ORB:
+        // the ORBB shadow is only kept for VIA2, so it was always 0 here, and a program that reads port B, masks its
+        // own bits and writes it back (Alisando, for the volume) wrote a 0 to PB0, the COPS reset, on every write.
+        via[1].via[IRB] = (via[1].via[IRBB] & (0xff ^ via[1].via[DDRB])) | (via[1].via[ORB] & via[1].via[DDRB]);
         via[1].last_port = port;
 
         return via[1].via[IRB];

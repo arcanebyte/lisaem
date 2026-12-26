@@ -81,7 +81,7 @@ These changes are merged (PR #55). The rest of the test plan, in priority order:
    - UniPlus sunix 1.1: the installer kernel, which also lost its handshake patches
    - LisaTest's ProFile tests
 7. **Boot ROM variants.** Boot from ProFile with other ROM revisions than H. Check that the spare-table read (block `$FFFFFF`) during slot scanning still identifies drives on slot cards.
-8. **COPS VIA Timer 1 latch.** Not yet fixed, see `todo.md`. When it is, retest keyboard, mouse and clock on the OSes above.
+8. **COPS VIA Timer 1 latch.** Fixed the same way as the parallel VIAs. Compared with the build before it, on macOS: LOS 2 and 3, Workshop, MacWorks XL 3.0, Xenix, UniPlus and the boot ROM's `KYBD VIA` loop test behave the same. Not run: other boot ROMs, and Linux or Windows builds.
 
 **Known issues not caused by PR #55** (they also fail on pre-#55 builds). Worth separate issues:
 - **MacWorks 1.1h** hangs at "Loading......." or aborts LisaEm, also on `eb9c325` (December 2025).

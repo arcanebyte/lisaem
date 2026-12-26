@@ -10807,6 +10807,7 @@ extern "C" int pickprofilesize(char *filename, int allowexisting)
           strncpy(filename, CSTR(openfile), FILENAME_MAX);
 
           DC42ImageType P;
+          memset(&P, 0, sizeof(P)); // not filled in if the file can't be opened
 
           check = dc42_auto_open(&P, filename, "");
           // if we failed to open, or it's not at least a 5MB dc42 image, alert and don't accept
@@ -10815,7 +10816,8 @@ extern "C" int pickprofilesize(char *filename, int allowexisting)
             filename[0] = 0; // clear return file
             messagebox("The selected file is either not a proper DC42 image, or it's not a ProFile/Widget image.", "Sorry Not a Lisa Hard Disk Image");
           }
-          P.close_image(&P);
+          if (!check)
+            P.close_image(&P);
           check = 0;
         }
         else // cancel selected, fall through and clear the file name.

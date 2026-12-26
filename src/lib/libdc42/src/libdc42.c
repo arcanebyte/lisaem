@@ -1842,7 +1842,8 @@ int dc42_is_valid_macbinii(char *infilename, char *creatortype)
    ignore = fread(buffer, 128, 1, infile);
    fclose(infile);
 
-   if (!buffer[0] && buffer[1] && buffer[1] < 64 && !buffer[74] && !buffer[82])
+   // buffer[2] starts the file name in a MacBinary file, and the disk size, a small number, in an RLE DART image
+   if (!buffer[0] && buffer[1] && buffer[1] < 64 && buffer[2] >= ' ' && !buffer[74] && !buffer[82])
    {
       int i, j;
 
@@ -1872,6 +1873,20 @@ int dc42_is_valid_macbinii(char *infilename, char *creatortype)
    return 0;
 }
 
+// 1 if the data fork, size bytes at offset start in infile, is the same as all of otherfile
+static int same_as_data_fork(FILE *infile, long start, uint32 size, FILE *otherfile)
+{
+   int a = 0, b = 0;
+
+   fseek(infile, start, SEEK_SET);
+   for (; size && a == b && a != EOF; size--)
+   {
+      a = fgetc(infile);
+      b = fgetc(otherfile);
+   }
+   return a == b && a != EOF && fgetc(otherfile) == EOF;
+}
+
 // file name is overwritten by new file name!
 // will return 1 if converted,
 // 0 if not converted,
@@ -1882,14 +1897,15 @@ int dc42_extract_macbinii(char *infilename)
 {
    int i;
    FILE *infile;
-   char buffer[65536];
+   unsigned char buffer[65536];
    char *filename = infilename;
    infile = fopen(filename, "rb");
    if (!infile)
       return 0;
    i = fread(buffer, 128, 1, infile);
 
-   if (!buffer[0] && buffer[1] && buffer[1] < 64 && !buffer[74] && !buffer[82])
+   // buffer[2] starts the file name in a MacBinary file, and the disk size, a small number, in an RLE DART image
+   if (!buffer[0] && buffer[1] && buffer[1] < 64 && buffer[2] >= ' ' && !buffer[74] && !buffer[82])
    {
       int i, j;
 
@@ -1923,7 +1939,17 @@ int dc42_extract_macbinii(char *infilename)
       }
       filename[j] = 0; // cstr end.
 
-      FILE *datafork = fopen(filename, "wb");
+      // don't write over a different file: it could even be infile, if that has the same name
+      FILE *datafork = fopen(filename, "rb");
+      if (datafork)
+      {
+         int same = same_as_data_fork(infile, 128 + header2, datasize, datafork);
+         fclose(infile);
+         fclose(datafork);
+         return same ? 1 : -3;
+      }
+
+      datafork = fopen(filename, "wb");
       if (!datafork)
       {
          fclose(infile);
@@ -1977,14 +2003,15 @@ int dc42_classify_image(char *filename)
 
 int dc42_auto_open(DC42ImageType *F, char *infilename, char *options)
 {
-   int i = 0;
+   int i = 0, macbinii;
    char filename[FILENAME_MAX + 2];
 
    // we do it this way so that the macbinii extraction can change the file name
    // and get the filename passed to the next layer!
 
    strncpy(filename, infilename, FILENAME_MAX);
-   if (dc42_extract_macbinii(filename) <= 0)
+   macbinii = dc42_extract_macbinii(filename);
+   if (macbinii <= 0)
       strncpy(filename, infilename, FILENAME_MAX);
 
    if (dart_is_valid_image(filename))
@@ -2003,6 +2030,8 @@ int dc42_auto_open(DC42ImageType *F, char *infilename, char *options)
    }
 
    i = dc42_open(F, filename, options);
+   if (i && macbinii < 0)
+      F->errormsg = "This is a MacBinary file. Its disk image can't be unpacked into the current folder, or a different file with that name is already there.";
    return i;
 }
 

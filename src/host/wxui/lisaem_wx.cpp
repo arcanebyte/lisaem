@@ -10139,6 +10139,34 @@ extern "C" void connect_device_to_serial(int port, FILE **scc_port_F, uint8 *ser
     DEBUG_LOG(0, "Warning: unrecognised Serial %c setting '%s'", port == 0 ? 'A' : 'B', cstr_param);
 }
 
+// There's no usable boot ROM: wxID_YES=open preferences, wxID_NO=start without a ROM, wxID_CANCEL=don't start.
+static int romless_choice(void)
+{
+    static bool start_romless = false; // don't ask again when the Lisa restarts
+
+    if (on_start_harddisk || on_start_floppy != "") // -d or -f on the command line
+      start_romless = true;
+    if (start_romless)
+      return wxID_NO;
+
+    wxString title = _T("No Lisa boot ROM");
+    wxString text = _T("No Lisa boot ROM is set, or its file can't be read.\n\n"
+                       "You can choose a ROM file in Preferences, or start without a ROM. "
+                       "The Lisa Office System, the Workshop and Xenix can start without one. "
+                       "MacWorks and UniPlus need a real ROM.");
+    long style = wxYES_NO | wxCANCEL | wxCANCEL_DEFAULT | wxICON_QUESTION;
+
+    LisaEmLogDialog(title, text, !LisaEmNoDialogs());
+    if (LisaEmNoDialogs())
+      return LisaEmDialogDefault(style);
+
+    wxMessageDialog w(my_lisawin, text, title, style, wxDefaultPosition);
+    w.SetYesNoLabels(_T("Open Preferences"), _T("Start without a ROM"));
+    int choice = w.ShowModal();
+    start_romless = (choice == wxID_NO);
+    return choice;
+}
+
 int romlessboot_pick(void) //returns 0=profile, 1=floppy
 {
     int r;
@@ -10176,6 +10204,11 @@ int romlessboot_pick(void) //returns 0=profile, 1=floppy
     // if the parallel port device is a profile, offer a choice between the floppy and the profile
     if (my_lisaconfig->parallel.IsSameAs(_T("PROFILE"), false))
     {
+      if (LisaEmNoDialogs())
+      {
+        LisaEmLogDialog(_T("ROMless Boot"), choices[0], false);
+        return 0;
+      }
 
       d = new wxSingleChoiceDialog(my_lisaframe,
                                    wxT("Which device should the virtual Lisa boot from?"),
@@ -10481,6 +10514,7 @@ int initialize_all_subsystems(void)
     ALERT_LOG(0, "\n\nmmu_trans_all size: %zu bytes\n\n", sizeof(mmu_trans_all));
 
     DEBUG_LOG(0, "Loading Lisa ROM");
+    romless = 0; // still set if the last power on was cancelled
     strncpy(tmp, CSTR(my_lisaconfig->rompath), MAXPATHLEN - 1);
     if (read_dtc_rom(tmp, lisarom) == 0)
     {
@@ -10519,27 +10553,24 @@ int initialize_all_subsystems(void)
     }
     else
     {
-      // JD - Bug the user that the ROM has not been set and the Lisa cannot be started.
-      // (TODO) Check for ROM path on every poweron.
-      if (!yesnomessagebox("A valid Lisa BOOT ROM has not been set. This may crash the emulator.  Open preferences?",
-                             "BOOT ROM not set"))
+      // no usable ROM file
+      int choice = romless_choice();
+      if (choice == wxID_YES)
+      {
+        EXTERMINATE(my_LisaConfigFrame);
+        my_LisaConfigFrame = new LisaConfigFrame(wxT("Preferences"), my_lisaconfig);
+        my_LisaConfigFrame->ShowModal();
+        return initialize_all_subsystems(); // try again with the new settings
+      }
+      if (choice != wxID_NO)
         return -2;
-      ALERT_LOG(0, "The path of the ROM file is: %s", tmp)
-      
-      // JD - Open the prefs window to set the ROM path
-      EXTERMINATE(my_LisaConfigFrame);
-      my_LisaConfigFrame = new LisaConfigFrame(wxT("Preferences"), my_lisaconfig);
-      my_LisaConfigFrame->ShowModal();
+
+      romless = 1;
+      pickprofile = romlessboot_pick(); // 0=profile, 1=floppy
+      if (pickprofile < 0)
+        return -2;
+      ALERT_LOG(0, "picked %d", pickprofile);
     }
-    //JD - If we're here, then the ROM path wasn't set. I'd like to see this removed, though.
-    //else
-    //{
-    //  romless = 1; // 0=profile, 1=floppy
-    //  pickprofile = romlessboot_pick();
-    //  if (pickprofile < 0)
-    //    return -2;
-    //  ALERT_LOG(0, "picked %d", pickprofile);
-    //}
 
     setstatusbar("Initializing Lisa Display");
 
@@ -10656,8 +10687,6 @@ int initialize_all_subsystems(void)
     flushscreen();
     // needs to be at the end since romless_boot sets up registers which get whacked by the cpu initialization
 
-    // JD - commenting this entire thing out for now.
-    /*
     if (romless)
     {
       if (pickprofile)
@@ -10670,7 +10699,6 @@ int initialize_all_subsystems(void)
       storeword(0x29a, my_lisaconfig->slot2.IsSameAs(_T("dualparallel"), false) ? (dualparallelrom[0] << 8) | dualparallelrom[1] : 0);
       storeword(0x29c, my_lisaconfig->slot3.IsSameAs(_T("dualparallel"), false) ? (dualparallelrom[0] << 8) | dualparallelrom[1] : 0);
     }
-    */
 
     return 0;
 } ///////////////////// end of load.///////////////////

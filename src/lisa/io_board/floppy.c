@@ -256,6 +256,11 @@ static char lastfloppyrwts[1024];
 static long queuedsectornumber = -1;
 #endif
 
+// See scc_ext_polls().
+int floppy_jsr_polls = 0;
+extern int scc_ext_polls(void); // z8530.c
+extern void scc_ext_reset(void);
+
 // don't move this to vars file, must be local to this!
 static uint8 floppy_last_macro;
 // include the sector translation tables.
@@ -1277,6 +1282,9 @@ void floppy_go6504(void)
             floppy_ram[0x20d] == 0xfc &&
             floppy_ram[0x20e] == 0x60) // 020E   60         RTS
         {
+            floppy_jsr_polls = scc_ext_polls();
+            if (floppy_jsr_polls)
+                return;
 #ifdef DEBUG
 // debug_on("MacWorks+II forever loop");
 #endif
@@ -1928,6 +1936,8 @@ void init_floppy(long iorom)
     floppy_FDIR = 0;
     fdir_timer = -1;
     floppy_6504_wait = 0;
+    floppy_jsr_polls = 0;
+    scc_ext_reset();
 
     total_num_sectors_read = 0;
     total_num_sectors_written = 0;

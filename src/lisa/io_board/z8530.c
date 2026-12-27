@@ -1142,10 +1142,248 @@ int get_scc_pending_irq(void)
   return scc_rr3() != 0;
 }
 
+// Optional, off unless LISAEM_SCC_EXT=1.
+static int ext_enabled = -1;
+static uint16 ext_code = 0x000a;
+static char ext_file[1024];
+static uint16 ext_mem[128];
+static uint8 scc_ptr[2];
+static uint8 scc_wr9 = 0;
+static uint8 ext_wr7 = 0;
+static int ext_index = 0;
+static int ext_dcd = 0;
+
+static int ext_s_state = 0;
+static int ext_s_bits = 0;
+static uint32 ext_s_shift = 0;
+static int ext_s_do = 1;
+static int ext_s_wen = 0;
+static int ext_s_addr = 0;
+static uint32 ext_s_out = 0;
+static int ext_s_out_bits = 0;
+
+static void ext_init(void)
+{
+  const char *e = getenv("LISAEM_SCC_EXT");
+  ext_enabled = (e && *e && *e != '0');
+  if (!ext_enabled)
+    return;
+  const char *k = getenv("LISAEM_SCC_EXT_CODE");
+  if (k && *k)
+    ext_code = (uint16)strtol(k, NULL, 16);
+  for (int i = 0; i < 128; i++)
+    ext_mem[i] = 0xffff;
+  const char *f = getenv("LISAEM_SCC_EXT_FILE");
+  if (f && *f)
+  {
+    snprintf(ext_file, sizeof(ext_file), "%s", f);
+    FILE *fp = fopen(ext_file, "rb");
+    if (fp)
+    {
+      uint8 b[256];
+      size_t n = fread(b, 1, 256, fp);
+      fclose(fp);
+      for (size_t i = 0; i + 1 < n; i += 2)
+        ext_mem[i / 2] = (uint16)((b[i] << 8) | b[i + 1]);
+    }
+  }
+}
+
+static void ext_save(void)
+{
+  if (!ext_file[0])
+    return;
+  FILE *fp = fopen(ext_file, "wb");
+  if (!fp)
+    return;
+  for (int i = 0; i < 128; i++)
+  {
+    fputc(ext_mem[i] >> 8, fp);
+    fputc(ext_mem[i] & 0xff, fp);
+  }
+  fclose(fp);
+}
+
+static void ext_s_clock(int di)
+{
+  switch (ext_s_state)
+  {
+  case 0:
+    if (di)
+    {
+      ext_s_state = 1;
+      ext_s_bits = 0;
+      ext_s_shift = 0;
+    }
+    return;
+  case 1:
+    ext_s_shift = (ext_s_shift << 1) | di;
+    if (++ext_s_bits < 9)
+      return;
+    {
+      int op = (ext_s_shift >> 7) & 3, adr = ext_s_shift & 0x7f;
+      ext_s_addr = adr;
+      switch (op)
+      {
+      case 2:
+        ext_s_out = ext_mem[ext_s_addr];
+        ext_s_out_bits = 16;
+        ext_s_do = 0;
+        ext_s_state = 2;
+        return;
+      case 1:
+        ext_s_state = 3;
+        ext_s_bits = 0;
+        ext_s_shift = 0;
+        return;
+      case 3:
+        if (ext_s_wen)
+        {
+          ext_mem[ext_s_addr] = 0xffff;
+          ext_save();
+        }
+        ext_s_do = 1;
+        ext_s_state = 0;
+        return;
+      default:
+        switch ((adr >> 5) & 3)
+        {
+        case 3: ext_s_wen = 1; break;
+        case 0: ext_s_wen = 0; break;
+        case 2:
+          if (ext_s_wen)
+          {
+            for (int i = 0; i < 128; i++) ext_mem[i] = 0xffff;
+            ext_save();
+          }
+          break;
+        case 1:
+          ext_s_state = 4;
+          ext_s_bits = 0;
+          ext_s_shift = 0;
+          return;
+        }
+        ext_s_do = 1;
+        ext_s_state = 0;
+        return;
+      }
+    }
+  case 2:
+    if (ext_s_out_bits > 0)
+    {
+      ext_s_do = (ext_s_out >> 15) & 1;
+      ext_s_out = (ext_s_out << 1) & 0xffff;
+      ext_s_out_bits--;
+      if (ext_s_out_bits == 0)
+      {
+        ext_s_addr = (ext_s_addr + 1) & 0x7f;
+        ext_s_out = ext_mem[ext_s_addr];
+        ext_s_out_bits = 16;
+      }
+    }
+    return;
+  case 3:
+  case 4:
+    ext_s_shift = (ext_s_shift << 1) | di;
+    if (++ext_s_bits == 16)
+    {
+      if (ext_s_wen)
+      {
+        if (ext_s_state == 4)
+          for (int i = 0; i < 128; i++) ext_mem[i] = (uint16)ext_s_shift;
+        else
+          ext_mem[ext_s_addr] = (uint16)ext_s_shift;
+        ext_save();
+      }
+      ext_s_do = 1;
+      ext_s_state = 0;
+    }
+    return;
+  }
+}
+
+static void ext_write(uint8 v)
+{
+  #define EXT_SEL(x) (((x) & 0x14) == 0x04)
+  uint8 old = ext_wr7;
+  ext_wr7 = v;
+  if (EXT_SEL(v))
+  {
+    if (!EXT_SEL(old))
+    {
+      ext_s_state = 0;
+      ext_s_do = 1;
+    }
+    if ((v & 0x08) && !(old & 0x08))
+      ext_s_clock((v & 0x02) ? 1 : 0);
+    ext_dcd = ext_s_do ? 0 : 1;
+    return;
+  }
+  if (EXT_SEL(old))
+  {
+    ext_s_state = 0;
+    ext_s_do = 1;
+  }
+  if (v & 0x10)
+    ext_index = (v >> 1) & 7;
+  {
+    int phase = (!(v & 0x10) && (v & 0x08)) ? 1 : 0;
+    int bit = 15 - 2 * ext_index - phase;
+    ext_dcd = (ext_code >> bit) & 1;
+  }
+}
+
+// Power-on.
+void scc_ext_reset(void)
+{
+  if (ext_enabled < 0)
+    ext_init();
+  scc_ptr[0] = scc_ptr[1] = 0;
+  scc_wr9 = 0;
+  ext_wr7 = 0;
+  ext_index = 0;
+  ext_dcd = 0;
+  ext_s_state = 0;
+  ext_s_do = 1;
+  ext_s_wen = 0;
+}
+
+// Used by floppy.c; 0 when off.
+int scc_ext_polls(void)
+{
+  if (ext_enabled < 0)
+    ext_init();
+  if (!ext_enabled)
+    return 0;
+  if ((ext_wr7 & 0x10) && (ext_wr7 & 0x40) == 0)
+    return 160;
+  return 90;
+}
+
 void lisa_wb_Oxd200_sccz8530(uint32 address, uint8 data)
 {
   uint8 access, port = 0; // d,
 
+  if (ext_enabled < 0)
+    ext_init();
+  if (ext_enabled && ((address & 7) == 1 || (address & 7) == 3))
+  {
+    int ch = ((address & 7) == 3) ? 1 : 0;
+    if (scc_ptr[ch] == 0)
+    {
+      scc_ptr[ch] = data & 7;
+      if (((data >> 3) & 7) == 1) // "point high"
+        scc_ptr[ch] |= 8;
+    }
+    else
+    {
+      if (scc_ptr[ch] == 9)
+        scc_wr9 = data;
+      else if (scc_ptr[ch] == 7 && ch == 1 && (scc_wr9 & 0x04))
+        ext_write(data);
+      scc_ptr[ch] = 0;
+    }
+  }
   avoid_rom_scc_tests();
 
   DEBUG_LOG(0, "write %02x to %08x", data, address);
@@ -1630,7 +1868,24 @@ void lisa_wb_Oxd200_sccz8530(uint32 address, uint8 data)
   dump_scc();
 } // end of function
 
+static uint8 lisa_rb_Oxd200_sccz8530_real(uint32 address);
+
 uint8 lisa_rb_Oxd200_sccz8530(uint32 address)
+{
+  uint8 data = lisa_rb_Oxd200_sccz8530_real(address);
+  if (ext_enabled < 0)
+    ext_init();
+  if (ext_enabled && ((address & 7) == 1 || (address & 7) == 3))
+  {
+    int ch = ((address & 7) == 3) ? 1 : 0;
+    if (ch == 0 && scc_ptr[0] == 0)
+      data = (data & ~0x08) | (ext_dcd ? 0x08 : 0);
+    scc_ptr[ch] = 0;
+  }
+  return data;
+}
+
+static uint8 lisa_rb_Oxd200_sccz8530_real(uint32 address)
 {
   uint8 access, port, regnum = 0; // d
 

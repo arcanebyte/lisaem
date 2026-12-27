@@ -2612,6 +2612,8 @@ uint8 *lisa_mptr_Oxc000_flopmem(uint32 addr)
     return (uint8 *)(&floppy_ram[addr]);
 }
 
+extern int floppy_jsr_polls;
+
 uint8 lisa_rb_Oxc000_flopmem(uint32 xaddr)
 {
     uint32 addr;
@@ -2624,6 +2626,8 @@ uint8 lisa_rb_Oxc000_flopmem(uint32 xaddr)
     {
         floppy_go6504();
     }
+    if (!addr && floppy_jsr_polls > 0 && --floppy_jsr_polls == 0)
+        floppy_ram[addr] = 0xff;
 
     return (floppy_ram[addr]);
 }

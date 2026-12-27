@@ -401,6 +401,16 @@ int check_running_lisa_os(void)
       apply_monitor_hle_patches();
     return running_lisa_os;
   } 
+  else if ((v1 & 0x00ff0000) == 0x00420000 && (v2 & 0x00ff0000) == 0x00420000) // MacWorks Plus and Plus II: Mac Plus ROM at $400000
+  {
+    // where the Mac shows the pointer, see seek_mouse_event()
+    lisa_os_mouse_x_ptr = 0x00000832;
+    lisa_os_mouse_y_ptr = 0x00000830;
+    mouse_x_tolerance = 4;
+    mouse_y_tolerance = 4;
+    running_lisa_os = LISA_MACWORKS_RUNNING;
+    return running_lisa_os;
+  }
   else if (
     ((v1 & 0x00fff000) == 0x000e4000 && (v2 & 0x00fff000) == 0x000e4000) || // Macworks XL 3.0
     ((v1 & 0x00fff000) == 0x00144000 && (v2 & 0x00fff000) == 0x00144000) || // 2020.08.03 did this move due to extra RAM?

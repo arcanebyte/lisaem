@@ -1910,6 +1910,7 @@ static void ram_dump_if_due(void)
 // the file. Bytes that arrive while a paste is still going wait for it.
 // A ^A (0x01) byte followed by any byte B sends B to the COPS as a raw key
 // code (bit 7 set: key down, clear: key up), so a script can hold a key.
+// A ^B (0x02) byte presses the Lisa's power switch.
 static void keyboard_file_if_due(void)
 {
     static int enabled = -1;
@@ -2100,6 +2101,43 @@ static void floppy_insert_if_due(void)
     fprintf(stderr, "LISAEM_FLOPPY_AT: inserted %s, result %d\n", path, r);
 }
 
+// LISAEM_FLOPPY_FILE=<file>: whenever the file changes, insert the disk
+// image whose path is its first line, as the menu's insert command does --
+// for an installer that asks for one disk after another.  The drive must be
+// empty by then (the Lisa ejects its disks itself).
+#include <sys/stat.h>
+static void floppy_file_if_changed(void)
+{
+    static int enabled = -1;
+    static const char *file;
+    static time_t seen = 0;
+    struct stat st;
+    char path[1024];
+    FILE *f;
+
+    if (enabled < 0)
+    {
+      file = getenv("LISAEM_FLOPPY_FILE");
+      enabled = (file != NULL && *file != '\0');
+    }
+    if (!enabled || stat(file, &st) != 0 || st.st_mtime == seen)
+      return;
+    seen = st.st_mtime;
+    f = fopen(file, "r");
+    if (!f)
+      return;
+    if (fgets(path, sizeof(path), f))
+    {
+      path[strcspn(path, "\r\n")] = '\0';
+      if (path[0])
+      {
+        int r = floppy_insert(path, 0);
+        fprintf(stderr, "LISAEM_FLOPPY_FILE: inserted %s, result %d\n", path, r);
+      }
+    }
+    fclose(f);
+}
+
 void LisaEmFrame::Update_Status(long elapsed,long idleentry)
 {
     static int counter;
@@ -2212,6 +2250,7 @@ void LisaEmFrame::Update_Status(long elapsed,long idleentry)
     mouse_move_if_due();
     mouse_file_if_due();
     floppy_insert_if_due();
+    floppy_file_if_changed();
 
 }
 
@@ -2462,6 +2501,11 @@ void LisaEmFrame::OnEmulationTimer(wxTimerEvent& event)
             send_cops_keycode((uint8)paste_to_keyboard[idx_paste_to_kb + 1]);
             idx_paste_to_kb += 2;
           }
+          else if (paste_from_keyboard_file && paste_to_keyboard[idx_paste_to_kb] == 0x02)
+          {
+            presspowerswitch(); // ^B: the Lisa's power switch, as the Key menu's
+            idx_paste_to_kb++;
+          }
           else
             keystroke_cops(paste_to_keyboard[idx_paste_to_kb++]);
         }
@@ -2545,6 +2589,10 @@ LisaWin::LisaWin(wxWindow *parent)
     repaintall = REPAINT_INVALID_WINDOW;
 
     rawidx = 0;
+    // No keystroke is pending.  Left unset, this held whatever the
+    // allocator gave it, and the ASCII keyboard -- which sends a key only
+    // when lastkeystroke is -1 -- dropped the first key after every launch.
+    lastkeystroke = -1;
 
     ALERT_LOG(0, "========================================================================");
     SetExtraStyle(wxWS_EX_PROCESS_IDLE);
@@ -10126,10 +10174,13 @@ extern "C" void connect_device_to_serial(int port, FILE **scc_port_F, uint8 *ser
     {
       *scc_port_F = NULL;
       *serial = SCC_IMAGEWRITER_PS;
+      // port 1 is serial A, port 0 serial B, as write_serial_port_imagewriter()
+      // takes them; these were crossed, and an ImageWriter on port B alone
+      // got nothing, since its bytes went to scc_b_IW, which stayed -1.
       if (port)
-        scc_b_IW = 1;
+        scc_a_IW = 1;
       else
-        scc_a_IW = 0;
+        scc_b_IW = 0;
       ImageWriter_LisaEm_Init(port);
       ALERT_LOG(0, "Connected port %d to imagewriter", port);
       return;
@@ -10943,9 +10994,20 @@ extern "C" void iw_enddocuments(void)
 }
 
 // if any printer job has lingered for more than X seconds, flush that printer.
+extern "C" XTIMER scc_iw_last[2];
+
 void iw_check_finish_job(void)
 {
     int i;
+    // the serial ports' ImageWriters, 0 port B and 1 port A: a page idle
+    // for fifteen seconds is finished, as the parallel ports' are below
+    for (i = 0; i < 2; i++)
+      if (!!imagewriter[i] && scc_iw_last[i] != -1 &&
+          cpu68k_clocks - scc_iw_last[i] > FIFTEEN_SECONDS)
+      {
+        scc_iw_last[i] = -1;
+        imagewriter[i]->EndDocument();
+      }
     for (i = 2; i < 10; i++)
       if (!!imagewriter[i])
       {

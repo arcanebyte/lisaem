@@ -238,13 +238,24 @@ int poll_telnet_serial_read(int portnum)
   if (port_state[portnum] == -1)
     return -1; // port disabled
 
+  // The SCC asks on every status read and interrupt check (both ports), and
+  // a poll() system call each time slowed the emulation to a crawl once an
+  // OS polled the SCC. After finding nothing, don't look again for an
+  // emulated millisecond, about a character at 9600 baud.
+  static XTIMER last_empty[MAX_SERIAL_PORTS + 1];
+  if (cpu68k_clocks - last_empty[portnum] < 5000 && cpu68k_clocks >= last_empty[portnum])
+    return -1;
+
   if (port_state[portnum] == 0) // we're waiting for a telnet connection (LISTEN_STATE)
   {
     telnet_socklen_t clientlen = sizeof(telnetclient[portnum]);
 
     pollret = telnet_readable(serversock[portnum]); // we can change this to poll all ports at once, but some may already be connected.
     if (pollret == 0)
+    {
+      last_empty[portnum] = cpu68k_clocks;
       return -1; // timeout
+    }
     if (pollret == -1)
       return -1; // error on poll
 
@@ -267,7 +278,10 @@ int poll_telnet_serial_read(int portnum)
 
   pollret = telnet_readable(clientsock[portnum]);
   if (pollret == 0)
+  {
+    last_empty[portnum] = cpu68k_clocks;
     return -1; // timeout
+  }
   if (pollret < 0)
     return -1; // perror("got poll error doh!");
 

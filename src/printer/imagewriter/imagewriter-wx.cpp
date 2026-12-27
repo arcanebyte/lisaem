@@ -2468,8 +2468,10 @@ void ImageWriter::iw_spitout_wx(void)
             0x23, 0x2e, 0, 0, // X resolution per meter?? (300dpi) 38-41
             0x23, 0x2e, 0, 0, // Y resolution per meter?? (300dpi) 42-45
 
-            15, 0, 0, 0, // 16,0,0,0                           // number of colors used             46-49
-            15, 0, 0, 0, // 16,0,0,0                           //                                   50-53
+            // all 16 of the table's colors: wx 3.2.11 will not read a pixel
+            // past the number given, and the darkest dots are color 15
+            16, 0, 0, 0, // number of colors used             46-49
+            16, 0, 0, 0, // number of important colors        50-53
 
             // color table                                                             54-...118
             // blue,gree,red,alpha
@@ -2540,44 +2542,15 @@ void ImageWriter::iw_spitout_wx(void)
     wxString savefilename;
     wxDateTime now = wxDateTime::Now();
 
-    // time contains : which is anathema to win32 (and classic mac os if we ever port there)
-    char time[40];
-    char date[40];
-    wxString T, D;
-    T = now.FormatISOTime();
-    D = now.FormatISODate();
-    char *t, *d;
-    t = (char *)(const char *)(T.c_str());
-    d = (char *)(const char *)(D.c_str());
-
-    int i, j;
-
-    for (i = 0, j = 0; i < 39 && d[i]; i++)
-    {
-        if (t[i] != ':' && t[i] != '/' && t[i] != '\\')
-        {
-            time[j] = t[i];
-            j++;
-        }
-        time[j] = 0;
-    }
-    for (i = 0, j = 0; i < 39 && d[i]; i++)
-    {
-        if (d[i] != ':' && d[i] != '/' && d[i] != '\\')
-        {
-            date[j] = d[i];
-            j++;
-        }
-        date[j] = 0;
-    }
-
+    // The page's name from the date and time, formatted by wxDateTime: this
+    // used to copy them through char pointers into FormatISOTime() and
+    // FormatISODate()'s temporary strings, which were gone by then, so the
+    // name came out cut short or garbled and the page could not be saved.
+    // No ':' in it, which win32 (and classic Mac OS) will not have.
     wxString pagenumber;
     pagenumber.Printf(_T("%04d"), ((int)(pagenum)));
     savefilename = destination + wxFileName::GetPathSeparator() +
-                   _T("iw") +
-                   // iwid +
-                   wxString(date, wxConvLocal, 2048) + // wxSTRING_MAXLEN) +
-                   wxString(time, wxConvLocal, 2048 /* wxSTRING_MAXLEN */) + pagenumber;
+                   _T("iw") + now.Format(_T("%Y%m%d-%H%M%S")) + _T("-") + pagenumber;
 
     wxString tempfilename;
     tempfilename = savefilename + _T(".bmp");
@@ -2585,6 +2558,11 @@ void ImageWriter::iw_spitout_wx(void)
     FILE *bmp;
     strncpy(tmp, CSTR(tempfilename), MAXPATHLEN);
     bmp = fopen(tmp, "wb");
+    if (!bmp)
+    {
+        fprintf(stderr, "ImageWriter: cannot write %s\n", tmp);
+        return;
+    }
     fwrite(bmphdr, 118, 1, bmp);
     fwrite(page, pagesize, 1, bmp);
     fclose(bmp);
@@ -2593,7 +2571,14 @@ void ImageWriter::iw_spitout_wx(void)
     wxBitmap *bits;
     wxMemoryDC *pageDC;
 
-    img = new wxImage(tempfilename, wxBITMAP_TYPE_BMP);
+    img = new wxImage();
+    if (!img->LoadFile(tempfilename, wxBITMAP_TYPE_BMP))
+    {
+        // left as the BMP, not made into a black page
+        fprintf(stderr, "ImageWriter: page %d could not be read back from %s\n", (int)pagenum, tmp);
+        delete img;
+        return;
+    }
     bits = new wxBitmap(*img);
     pageDC = new wxMemoryDC();
     pageDC->SelectObject(*bits);

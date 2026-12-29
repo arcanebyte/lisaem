@@ -4,7 +4,7 @@
 //   node build-pages.mjs <out-dir> [--rom-dir <dir> --rom H] [--media-dir <dir>] [--base <url>]
 //
 // --rom-dir/--rom bundle one boot ROM (the pair listed in site/roms.json, checked against its pinned
-// SHA-256) at rom/, with the catalog the page reads, so the page offers it and loads it by default.
+// SHA-256) at rom/, with the catalog the page reads so users can select it in Boot ROM settings.
 // --media-dir bundles every disk image in the directory at media/, listed in the page's disk combo.
 // --base is the absolute URL the site is served from (shown as the ROM source).
 //

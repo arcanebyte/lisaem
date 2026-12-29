@@ -1,0 +1,31 @@
+name: Build and test LisaEm Web
+
+on:
+  pull_request:
+  push:
+    branches: [master, web-wasm-port]
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: emscripten-core/setup-emsdk@v15
+        with:
+          version: '5.0.1'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Build WebAssembly core
+        run: make -j2
+      - name: Run tests without ROM or disk images
+        run: npm test

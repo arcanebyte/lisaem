@@ -487,7 +487,7 @@ $('btnForgetRom').addEventListener('click', () => {
 // /rom/ endpoint, and then none of this is shown.
 
 let romCatalog = null;
-$('autoRom').checked = store.get('autoRom', true);
+$('autoRom').checked = store.get('autoRom', false) === true;
 $('autoRom').addEventListener('change', () => store.set('autoRom', $('autoRom').checked));
 
 function showRomNote() {

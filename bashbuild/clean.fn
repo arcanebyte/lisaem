@@ -7,7 +7,8 @@
 function CLEANARTIFACTS { 
   for i in $@; do 
     #echo "* Cleaning $i in $(pwd)" 1>&2
-    find ./ -type f \( -path ./experimental -o -path ./scripts \) -prune -o  -name "${i}" -exec rm -f "{}" \; || exit $?
+    find . \( -path ./experimental -o -path ./scripts -o -path ./web \) -prune -o \
+      -type f -name "${i}" -exec rm -f "{}" \; || exit $?
     rm -f ${TLD}/pkg/*.pkg ${TLD}/pkg/*.deb ${TLD}/pkg/*.msi ${TLD}/pkg/*.rpm
   done
 }

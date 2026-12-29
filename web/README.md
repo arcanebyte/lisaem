@@ -24,6 +24,9 @@ make                                   # -> dist/lisa-core.mjs + dist/lisa-core.
 node serve.mjs --media "/path/to/disk images"   # http://127.0.0.1:8080/
 ```
 
+You can build the desktop app from the repository root with `./build.sh build` while the web build
+is present.
+
 `--media` is optional: it lists the disk images in that folder inside the UI (*Insert* puts one in the Floppy
 slot, or the Hard disk slot if it is big enough to be a ProFile), and a *Use ROM from folder* button appears
 if the folder holds boot ROM files (`.bin`/`.rom`/`.lo`/`.hi`; a pair is told apart by `.lo`/`.hi` or the
@@ -42,9 +45,9 @@ Headless:
 node node/lisa-run.mjs --floppy "LOS 3.0 1.image" --seconds 20 --shot screen.png --ascii
 ```
 
-Tests. The ROM plumbing tests always run (they use a stand-in ROM generated in the test). The rest need
-files that are not shipped: a bootable floppy (Lisa Office System 3.0 install disk 1) and, for the
-real-ROM tests, your own boot ROM:
+Run `npm test` after building. CI runs the same suite without a boot ROM or disk images, using
+synthetic data where needed. To include guest boot tests, supply a bootable floppy (Lisa Office System
+3.0 install disk 1) and, for the real-ROM tests, your own boot ROM:
 
 ```sh
 # Lisa Office System 3.0 install disk 1
@@ -67,8 +70,8 @@ image directly. No ROM is needed or loaded. Software that depends on ROM routine
 not implement stops with an "unhandled ROM code" message (e.g. the `alisando` demo calls the ROM's
 PowerOff routine).
 
-**With a real Lisa boot ROM.** Lisa ROMs are Apple's and are not included in this repository. The browser UI
-downloads one for you (below), or you can supply your own.
+**With a real Lisa boot ROM.** Lisa ROMs are Apple's and are not included in this repository. You can
+request a download from the browser UI (below) or supply your own.
 
 ```js
 const lisa = await Lisa.create();
@@ -90,10 +93,11 @@ storage only (never uploaded) and can be forgotten with one click.
 
 ### Downloading a boot ROM (default: Rev H)
 
-When `serve.mjs` is the server and no ROM is loaded, the page downloads **Rev H (2.H)** by itself on first
-load (switch this off with *Download the default ROM automatically*; *Forget ROM* also turns it off). The
-*Settings → Boot ROM* group has a picker and a *Download* button for the other revisions. The files come from
-`https://bitsavers.trailing-edge.com/bits/Apple/Lisa/firmware/` (change it with `--rom-source <url>`).
+In *Settings → Boot ROM*, select a revision and click *Download*. The picker starts at **Rev H (2.H)**.
+To download the default ROM on later visits when no ROM is loaded, enable *Automatically download the
+default ROM on startup*. The setting starts off, and *Forget ROM* turns it off again. With `serve.mjs`,
+the source is `https://bitsavers.trailing-edge.com/bits/Apple/Lisa/firmware/` (change it with
+`--rom-source <url>`).
 
 Why the server does it: bitsavers sends no CORS headers, so a browser page cannot fetch those files itself.
 `serve.mjs` fetches them on the page's behalf, and so is deliberately not an open proxy:
@@ -105,8 +109,8 @@ Why the server does it: bitsavers sends no CORS headers, so a browser page canno
 - `--no-rom-fetch` makes it serve only what is already cached and never touch the network;
 - redirects are not followed, and dotfiles (including the cache directory) are not served as static files.
 
-A page hosted some other way (a static host) has no `/rom/` endpoint, so the download controls simply do not
-appear; load a ROM yourself, or serve the page with `serve.mjs`.
+A static site shows the download controls only when it has a bundled ROM catalog
+(`build-pages.mjs --rom-dir`). You can always open your own ROM file.
 
 | Revision | In the UI | Result here |
 |---|---|---|

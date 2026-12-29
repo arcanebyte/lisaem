@@ -36,9 +36,9 @@ function set_includes_and_libs() {
   local lib
   local lib1
 
-  # get local subdirs as well as any already set
-  inc1="$(find ${XTLD} -type d -name include -print | sed -e 's/ /\\\\ /g' | grep -v scripts | while read i; do echo $i; done; )"
-  lib1="$(find ${XTLD} -type d -name lib     -print | sed -e 's/ /\\\\ /g' | grep -v scripts | while read i; do echo $i; done; )"
+  # Emscripten's generated headers and libraries are only for the web build.
+  inc1="$(find "${XTLD}" -path "${TLD}/web" -prune -o -type d -name include -print | sed -e 's/ /\\\\ /g' | grep -v scripts | while read i; do echo $i; done; )"
+  lib1="$(find "${XTLD}" -path "${TLD}/web" -prune -o -type d -name lib     -print | sed -e 's/ /\\\\ /g' | grep -v scripts | while read i; do echo $i; done; )"
 
   # sort and remove duplicates, any item without a - is an include dir, so prefix -I
   for i in $( echo $INC $inc1 | sed -e 's/-I//g' | sort | uniq ); do 

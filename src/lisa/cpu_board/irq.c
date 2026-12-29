@@ -522,6 +522,8 @@ void flag_via_t1_irq(int i)
     latch = (V->via[T1LH] << 8) | (V->via[T1LL]);
     rate = (latch ? ((cpu68k_clocks - V->t1_set_cpuclk) / latch) : 0);
 
+    // The CPU can stop after the deadline because it runs whole instructions.
+    XTIMER expired_at = V->t1_e;
     V->t1_e = -1;
     V->via[IFR] |= VIA_IRQ_BIT_T1;
     if (V->via[IER] & VIA_IRQ_BIT_T1)
@@ -554,14 +556,25 @@ void flag_via_t1_irq(int i)
     case 1:
         V->via[T1CL] = V->via[T1LL]; // continous irq PB7 disabled -- just reload timer
         V->via[T1CH] = V->via[T1LH];
-        V->t1_e = get_via_te_from_timer((V->via[T1CH] << 8) | V->via[T1CL]);
+        V->t1_e = get_via_te_from_timer(latch);
+        V->t1_set_cpuclk = cpu68k_clocks;
+
+        // Free-running periods are latch + 2 VIA cycles. Start from the expired
+        // deadline when possible so instruction overshoot does not accumulate.
+        if (V->t1_e != (XTIMER)-1 && expired_at > 0 && expired_at <= cpu68k_clocks)
+        {
+            XTIMER next = expired_at + VIACLK_TO_CPUCLK(latch + 2);
+            if (next > cpu68k_clocks)
+            {
+                V->t1_e = next;
+                V->t1_set_cpuclk = expired_at;
+            }
+        }
 
         DEBUG_LOG(0, "VIA:%d T1 Timer went to 0, reloaded with:%04x will go off after clock=%016llx, clock is now:%016llx\n",
                   V->vianum,
                   ((V->via[T1CH] << 8) | V->via[T1CL]),
                   V->t1_e, cpu68k_clocks);
-
-        V->t1_set_cpuclk = cpu68k_clocks;
         break;
     }
 
@@ -598,8 +611,9 @@ void get_next_timer_event(void)
     for (i = 1; i < 9; i++) // search timers in all VIA's
         if (via[i].active)  // which are marked as active.
         {
+            // VIA deadlines run independently of the CPU's interrupt mask.
             // Shift Register Timing
-            if (via[i].sr_e > cpu68k_clocks && is_vector_available(via[i].irqnum))
+            if (via[i].sr_e > cpu68k_clocks)
             {
                 DEBUG_LOG(0, "via#%d sr_e:       :%ld \t(diff:%016llx)", i, via[i].sr_e, via[i].sr_e - cpu68k_clocks);
                 if (cpu68k_clocks_stop > via[i].sr_e) // about to fire in this frame?
@@ -675,7 +689,7 @@ void get_next_timer_event(void)
             ////////////////////// timer 2/////////////////////////////////////////////////////////////
             if (via[i].t2_e != (XTIMER)0xffffffffffffffff)
             {
-                if (via[i].t2_e > cpu68k_clocks && is_vector_available(via[i].irqnum))
+                if (via[i].t2_e > cpu68k_clocks)
                 {
                     DEBUG_LOG(0, "via#%d t2_e:       :%016llx \t(diff:%016llx)", i, via[i].t2_e, via[i].t2_e - cpu68k_clocks);
                     if (cpu68k_clocks_stop > via[i].t2_e) // same as above, only for timer 2
@@ -698,7 +712,7 @@ void get_next_timer_event(void)
             ////////////////////// timer 1 //////////////////////////////////////////////////////////////
             if ((via[i].via[T1LH] | via[i].via[T1LL]) && (via[i].t1_e != (XTIMER)0xffffffffffffffff)) // 2020.11.06
             {
-                if (via[i].t1_e > cpu68k_clocks && is_vector_available(via[i].irqnum))
+                if (via[i].t1_e > cpu68k_clocks)
                 {
                     DEBUG_LOG(0, "via#%d t1_e:       :%16llx \t(diff:%016llx)", i, via[i].t1_e, via[i].t1_e - cpu68k_clocks);
                     if (cpu68k_clocks_stop > via[i].t1_e) // about to fire in this frame?
@@ -711,7 +725,9 @@ void get_next_timer_event(void)
                     flag_via_t1_irq(i); // cpu68k_clocks_stop=cpu68k_clocks+175; next_expired_timer=i;} }      // oops! it expired, but we missed it!
             }
 
-            if (!!(via[i].via[IER] & via[i].via[IFR]))
+            // IFR bit 7 summarizes the flags and IER bit 7 is a control bit.
+            // Only enabled source bits can request an interrupt.
+            if (via[i].via[IER] & via[i].via[IFR] & 0x7f)
             {
                 // From an I/O access (reset_video_timing) the CPU is in the
                 // middle of an instruction, and taking the interrupt here

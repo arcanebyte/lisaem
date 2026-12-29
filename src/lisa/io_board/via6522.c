@@ -165,18 +165,18 @@ void via_set_cb2_ifr(int x)
         DEBUG_LOG(0, "fix_clk_stop_via_t2(%d) now:%llx stop:%llx timer:%llx", x, cpu68k_clocks, cpu68k_clocks_stop, via[x].t2_e); \
     }
 
-// for the benefit of cops.c
+// The COPS ready line is an input. Keep it separate from the VIA1 ORB latch.
 void set_crdy_line(void)
 {
-    via[1].via[IRB] |= 64;
-    DEBUG_LOG(0, "IRB=%02x", via[1].via[IRB]);
+    via[1].via[IRBB] |= 64;
+    DEBUG_LOG(0, "IRB=%02x", via[1].via[IRBB]);
 }
 void clr_crdy_line(void)
 {
-    via[1].via[IRB] &= (255 - 64);
-    DEBUG_LOG(0, "IRB=%02x", via[1].via[IRB]);
+    via[1].via[IRBB] &= (255 - 64);
+    DEBUG_LOG(0, "IRB=%02x", via[1].via[IRBB]);
 }
-int is_crdy_line(void) { return via[1].via[IRB] & 64; }
+int is_crdy_line(void) { return via[1].via[IRBB] & 64; }
 
 void set_kb_data_ready(void)
 {
@@ -1249,8 +1249,6 @@ void via1_orb(uint8 data)
 
     DEBUG_LOG(0, "SRC: COPS:handshake VOLUME: FDIR: Profile:reset outputting %02x to VIA1 ORB", data);
 
-    via[1].via[ORB] = data;
-
     if (0x01 & via[1].via[DDRB])
     {
         if (!(data & 1))
@@ -1388,7 +1386,7 @@ void lisa_wb_Oxdc00_cops_via1(uint32 addr, uint8 xvalue)
         if (xvalue && xvalue != via[1].via[DDRB]) // only try the write if the mask has changed
         {
             via[1].via[DDRB] = xvalue;                     // do not optimize this out!
-            via1_orb(via[1].via[ORBB] & via[1].via[DDRB]); // output the data that was masked off
+            via1_orb(via[1].via[ORB] & xvalue);            // drive the newly configured outputs from the latch
             return;
         }
         else
@@ -1749,13 +1747,12 @@ uint8 lisa_rb_Oxdc00_cops_via1(uint32 addr)
         VIA_CLEAR_IRQ_PORT_B(1);
         DEBUG_LOG(0, "IRB1"); // 20060105 | for previously used outputs
 
-        via[1].via[IRBB] = via1_irb(0); // read full byte into shadow
+        via[1].via[IRBB] = via1_irb(0);
 
-        // now =        input shadow       input enabled bits       |  output shadow       output enabled bits
-        via[1].via[IRB] = (via[1].via[IRBB] & (0xff ^ via[1].via[DDRB])) | (via[1].via[ORBB] & via[1].via[DDRB]);
+        // IRB and ORB share a slot in via[]. Keep sampled inputs in IRBB so reads
+        // preserve the output latch, including bits that DDRB may enable later.
         via[1].last_port = port;
-
-        return via[1].via[IRB];
+        return (via[1].via[IRBB] & ~via[1].via[DDRB]) | (via[1].via[ORB] & via[1].via[DDRB]);
 
     case IRANH1:
         VIA_CLEAR_IRQ_PORT_A_COPS(1); // was ORANH1
